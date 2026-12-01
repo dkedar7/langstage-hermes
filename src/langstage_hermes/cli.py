@@ -1434,6 +1434,8 @@ def _render_extraction_frame(frame: dict[str, Any]) -> None:
         click.echo(click.style(f"  ◆ skill loaded into context  ({data.get('body_chars', '?')} chars)", fg="magenta"))
     elif et == "memory_updated":
         sub = data.get("extracted_subtype") or et
+        if sub == "memory_read":
+            return  # a read changes nothing; the ⚙ memory line already shows the call
         target = data.get("target") or "?"
         verb = {"memory_added": "added", "memory_replaced": "replaced", "memory_removed": "removed", "memory_read": "read"}.get(
             sub, sub

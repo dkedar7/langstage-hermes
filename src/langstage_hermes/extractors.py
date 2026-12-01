@@ -161,6 +161,9 @@ class MemoryExtractor:
         parsed = _parse_json_content(content)
         if parsed is None:
             return None
+        # A refused call changed nothing, so it gets no callout (gh #246).
+        if parsed.get("success") is False:
+            return None
         action = parsed.get("action")
         target = parsed.get("target")
         if action is None or target is None:

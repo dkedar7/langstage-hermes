@@ -438,12 +438,15 @@ def _make_memory_tool(
     def _limit_for(target: Target) -> int:
         return user_char_limit if target == "user" else memory_char_limit
 
-    def _format_response(target: Target, entries: list[str], message: str, audit_note: str | None = None) -> str:
+    def _format_response(action: str, target: Target, entries: list[str], message: str, audit_note: str | None = None) -> str:
         current = _char_count(entries)
         limit = _limit_for(target)
         pct = min(100, int((current / limit) * 100)) if limit > 0 else 0
+        # ``action`` lets hosts tell what happened from the result alone: the
+        # MemoryExtractor needs it for the "user memory added" callout (gh #246).
         body: dict[str, Any] = {
             "success": True,
+            "action": action,
             "target": target,
             "message": message,
             "entries": entries,
@@ -455,8 +458,12 @@ def _make_memory_tool(
             body["audit_note"] = audit_note
         return json.dumps(body, ensure_ascii=False)
 
-    def _format_error(message: str, **extra: Any) -> str:
-        return json.dumps({"success": False, "error": message, **extra}, ensure_ascii=False)
+    def _format_error(action: str | None, message: str, **extra: Any) -> str:
+        body: dict[str, Any] = {"success": False}
+        if action is not None:  # None when the call failed validation before dispatch
+            body["action"] = action
+        body.update(error=message, **extra)
+        return json.dumps(body, ensure_ascii=False)
 
     def memory(
         action: Action,
@@ -485,7 +492,7 @@ def _make_memory_tool(
         # Validate target up front — anything else is a programming bug,
         # not a recoverable user error.
         if target not in ("memory", "user"):
-            payload = _format_error(f"Invalid target {target!r}. Use 'memory' or 'user'.")
+            payload = _format_error(action, f"Invalid target {target!r}. Use 'memory' or 'user'.")
             return Command(
                 update={
                     "messages": [ToolMessage(content=payload, tool_call_id=tool_call_id)],
@@ -495,7 +502,7 @@ def _make_memory_tool(
         if target not in targets:
             # gh #228: the layer is turned off. Refuse before touching the file,
             # reads included: an off layer must not reach the model at all.
-            payload = _format_error(_disabled_message(target))
+            payload = _format_error(action, _disabled_message(target))
             return Command(update={"messages": [ToolMessage(content=payload, tool_call_id=tool_call_id)]})
 
         path = _file_for(target)
@@ -504,12 +511,12 @@ def _make_memory_tool(
 
         # ── action dispatch ──
         if action == "read":
-            payload = _format_response(target, entries, "Current entries on disk.")
+            payload = _format_response(action, target, entries, "Current entries on disk.")
 
         elif action == "add":
             clean = (entry or "").strip()
             if not clean:
-                payload = _format_error("entry is required for action='add'.")
+                payload = _format_error(action, "entry is required for action='add'.")
             else:
                 # Threat-scan on write too: if it's poisoned, the user will see
                 # the rejection immediately rather than discovering it next
@@ -517,15 +524,17 @@ def _make_memory_tool(
                 reason = threat_patterns.scan(clean, scope="memory")
                 if reason:
                     payload = _format_error(
-                        f"Rejected: entry {reason}. Memory enters the system prompt and must not contain injection payloads."
+                        action,
+                        f"Rejected: entry {reason}. Memory enters the system prompt and must not contain injection payloads.",
                     )
                 elif clean in entries:
-                    payload = _format_response(target, entries, "Entry already exists (no duplicate added).")
+                    payload = _format_response(action, target, entries, "Entry already exists (no duplicate added).")
                 else:
                     new_entries = [*entries, clean]
                     new_total = _char_count(new_entries)
                     if new_total > limit:
                         payload = _format_error(
+                            action,
                             f"Memory at {_char_count(entries):,}/{limit:,} chars. "
                             f"Adding this entry ({len(clean)} chars) would exceed the "
                             f"limit. Replace or remove existing entries first.",
@@ -534,16 +543,17 @@ def _make_memory_tool(
                         )
                     else:
                         note = _commit(new_entries, "add")
-                        payload = _format_response(target, new_entries, "Entry added.", note)
+                        payload = _format_response(action, target, new_entries, "Entry added.", note)
 
         elif action == "replace":
             clean = (entry or "").strip()
             if index is None:
-                payload = _format_error("index is required for action='replace'.")
+                payload = _format_error(action, "index is required for action='replace'.")
             elif not clean:
-                payload = _format_error("entry is required for action='replace'. Use 'remove' to delete.")
+                payload = _format_error(action, "entry is required for action='replace'. Use 'remove' to delete.")
             elif index < 0 or index >= len(entries):
                 payload = _format_error(
+                    action,
                     f"index {index} out of range (0..{len(entries) - 1}). Use action='read' first to see current entries.",
                     entries=entries,
                 )
@@ -553,13 +563,14 @@ def _make_memory_tool(
                 # replaced: replacing an entry with its own text is the no-op below.
                 twin = None if entries[index] == clean else next((j for j, e in enumerate(entries) if e == clean), None)
                 if reason:
-                    payload = _format_error(f"Rejected: replacement entry {reason}.")
+                    payload = _format_error(action, f"Rejected: replacement entry {reason}.")
                 elif twin is not None:
                     # gh #226: ``add`` refuses a repeat, and ``replace`` used to write
                     # one. Refuse rather than merge: a ``replace`` that quietly became
                     # a removal would shift every later index under the caller, and
                     # the entry at ``index`` should go only when the caller says so.
                     payload = _format_error(
+                        action,
                         f"Entry {twin} already says that, so replacing entry {index} with it would store the same "
                         f"entry twice. Nothing was changed. To merge the two, drop this one instead: "
                         f"memory(action='remove', target='{target}', index={index}).",
@@ -571,20 +582,22 @@ def _make_memory_tool(
                     new_total = _char_count(test_entries)
                     if new_total > limit:
                         payload = _format_error(
+                            action,
                             f"Replacement would put memory at {new_total:,}/{limit:,} "
-                            f"chars. Shorten the new content or remove other entries first."
+                            f"chars. Shorten the new content or remove other entries first.",
                         )
                     elif test_entries == entries:
-                        payload = _format_response(target, entries, f"Entry at index {index} already says that.")
+                        payload = _format_response(action, target, entries, f"Entry at index {index} already says that.")
                     else:
                         note = _commit(test_entries, "replace")
-                        payload = _format_response(target, test_entries, f"Entry at index {index} replaced.", note)
+                        payload = _format_response(action, target, test_entries, f"Entry at index {index} replaced.", note)
 
         elif action == "remove":
             if index is None:
-                payload = _format_error("index is required for action='remove'.")
+                payload = _format_error(action, "index is required for action='remove'.")
             elif index < 0 or index >= len(entries):
                 payload = _format_error(
+                    action,
                     f"index {index} out of range (0..{len(entries) - 1}). Use action='read' first to see current entries.",
                     entries=entries,
                 )
@@ -593,6 +606,7 @@ def _make_memory_tool(
                 removed = new_entries.pop(index)
                 note = _commit(new_entries, "remove")
                 payload = _format_response(
+                    action,
                     target,
                     new_entries,
                     f"Removed entry at index {index}: {removed[:60]}…"
@@ -602,7 +616,7 @@ def _make_memory_tool(
                 )
 
         else:
-            payload = _format_error(f"Unknown action {action!r}. Use: add, replace, remove, read.")
+            payload = _format_error(action, f"Unknown action {action!r}. Use: add, replace, remove, read.")
 
         # On any successful write OR read, reset the nudge counter so the
         # reflection middleware doesn't immediately re-prompt. We can be a
@@ -633,8 +647,8 @@ def _make_memory_tool(
         for problem in getattr(err, "errors", list)():
             value = problem.get("input")
             if tuple(problem.get("loc") or ())[:1] == ("target",) and value in _TARGET_SWITCH and value not in targets:
-                return _format_error(_disabled_message(value))
-        return _format_error(f"Invalid arguments for memory: {err}")
+                return _format_error(None, _disabled_message(value))
+        return _format_error(None, f"Invalid arguments for memory: {err}")
 
     memory_tool = tool("memory", description=_tool_description(targets))(memory)
     memory_tool.handle_validation_error = _on_invalid

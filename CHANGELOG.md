@@ -2,6 +2,16 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.17] - 2026-12-01
+
+### Fixed
+- **Chat shows "◆ user memory added" when the agent saves a memory (gh #246).** The `memory`
+  tool's result had no `action` field, and `MemoryExtractor` needs one, so the callout for
+  added, replaced and removed entries never appeared in `chat` or in any host wiring
+  `ALL_EXTRACTORS`; only `⚙ memory` did. Every result, refusals included, now names its
+  `action`. A refused call (`"success": false`) gets no callout, and chat skips the one for a
+  `read`, which changes nothing.
+
 ## [0.5.16] - 2026-11-27
 
 ### Fixed
