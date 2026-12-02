@@ -1062,13 +1062,15 @@ def _slash_toolsets(args: str, state: dict[str, Any]) -> bool:
 
     disabled = set(cfg.agent_disabled_toolsets or [])
     enabled = resolve_enabled(disabled_toolsets=disabled, platform=os.getenv("HERMES_PLATFORM", "cli"))
-    # Both memory layers off leaves no memory tool (gh #228); say why.
-    memory_off = config_off_reason("memory", cfg)
 
     click.echo(click.style("Toolsets (this session):", fg="cyan"))
     for ts in sorted(IMPLEMENTED_TOOLSETS):
-        if ts == "memory" and ts in enabled and memory_off:
-            click.echo(click.style(f"  ✗ {ts}  ({memory_off})", fg="bright_black"))
+        # A config gate keeps a toolset from the model even when it isn't disabled:
+        # `[cron] agent_tool = false` (the default) for cronjob (gh #248), both memory
+        # layers off for memory (gh #228). Same check as `langstage-hermes tools`.
+        off = config_off_reason(ts, cfg) if ts in enabled else None
+        if off:
+            click.echo(click.style(f"  ✗ {ts}  ({off})", fg="bright_black"))
         elif ts in enabled:
             click.echo(click.style(f"  ✓ {ts}", fg="green"))
         else:

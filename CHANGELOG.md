@@ -2,6 +2,15 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.18] - 2026-12-02
+
+### Fixed
+- **Chat `/toolsets` matches the tools the agent has (gh #248).** It marked a toolset
+  ✓ unless `agent.disabled_toolsets` named it, so with the default
+  `[cron] agent_tool = false` it showed `✓ cronjob` while the agent had no `cronjob`
+  tool. It now applies every config gate, as `langstage-hermes tools` does:
+  `✗ cronjob  (off: [cron] agent_tool = false)`.
+
 ## [0.5.17] - 2026-12-01
 
 ### Fixed
