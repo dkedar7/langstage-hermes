@@ -12,7 +12,7 @@ from click.testing import CliRunner
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
-from langstage_hermes.cli import _slash_tools, cli
+from langstage_hermes.cli import _slash_tools, _slash_toolsets, cli
 from langstage_hermes.config import HermesConfig
 from langstage_hermes.tools.toolsets import IMPLEMENTED_TOOLSETS, bound_tools_for, config_off_reason
 
@@ -86,6 +86,23 @@ def test_slash_tools_uses_session_config(capsys: pytest.CaptureFixture[str], ws:
     out = capsys.readouterr().out
     assert re.search(r"✗ memory\s+\(disabled by agent.disabled_toolsets\)", out)
     assert re.search(r"● skills", out)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, "✗ cronjob  (off: [cron] agent_tool = false)"),
+        ({"cron_agent_tool": True}, "✓ cronjob"),
+        ({"cron_agent_tool": True, "agent_disabled_toolsets": ["cronjob"]}, "✗ cronjob  (disabled)"),
+    ],
+)
+def test_slash_toolsets_reports_cron_binding(
+    capsys: pytest.CaptureFixture[str], ws: Path, overrides: dict[str, Any], expected: str
+) -> None:
+    cfg = HermesConfig.resolve(overrides=overrides)
+    assert _slash_toolsets("", {"cfg": cfg}) is False
+    row = next(line.strip() for line in capsys.readouterr().out.splitlines() if " cronjob" in line)
+    assert row == expected
 
 
 class _Rec(GenericFakeChatModel):
