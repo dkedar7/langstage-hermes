@@ -246,6 +246,24 @@ def config_off_reason(toolset: str, cfg) -> str | None:
     return None
 
 
+def backend_has_shell(backend) -> bool:
+    """Whether ``backend`` runs commands, so deepagents gives the model ``execute`` (gh #251).
+
+    The default workspace backend (a ``FilesystemBackend``) has no shell; a
+    ``SandboxBackendProtocol`` backend passed to ``create_hermes_agent(backend=...)`` does.
+    """
+    try:
+        from deepagents.middleware.filesystem import supports_execution
+    except ImportError:  # older deepagents
+        from deepagents.backends.protocol import SandboxBackendProtocol
+
+        return isinstance(backend, SandboxBackendProtocol)
+    return supports_execution(backend)
+
+
+NO_SHELL_REASON = "off: no sandbox backend; the default workspace backend has no shell"
+
+
 def resolve_enabled(
     *,
     disabled_toolsets: list[str] | tuple[str, ...] | set[str] | None = None,

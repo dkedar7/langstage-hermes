@@ -55,7 +55,7 @@ from langstage_hermes.skills.loader import SkillLoaderMiddleware
 from langstage_hermes.skills.tools import make_skill_tools
 from langstage_hermes.store.recorder import HermesStateRecorderMiddleware
 from langstage_hermes.store.sqlite_fts import SqliteFtsStore
-from langstage_hermes.tools.toolsets import resolve_enabled, tool_allowed, unknown_toolsets
+from langstage_hermes.tools.toolsets import backend_has_shell, resolve_enabled, tool_allowed, unknown_toolsets
 from langstage_hermes.workspace_paths import WorkspacePathMiddleware
 
 log = logging.getLogger(__name__)
@@ -476,6 +476,8 @@ def create_hermes_agent(
 
     # Attach references the hosts may want to introspect.
     compiled.langstage_hermes_config = cfg  # type: ignore[attr-defined]
+    # deepagents gives the model `execute` only with a sandbox backend; /toolsets reads this (gh #251).
+    compiled.langstage_hermes_has_shell = backend_has_shell(fs_backend)  # type: ignore[attr-defined]
     compiled.langstage_hermes_session_id = sid  # type: ignore[attr-defined]
     compiled.langstage_hermes_store = store  # type: ignore[attr-defined]
     compiled.langstage_hermes_library = library  # type: ignore[attr-defined]

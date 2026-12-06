@@ -42,21 +42,27 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _shown(cfg: HermesConfig, capsys: pytest.CaptureFixture[str]) -> tuple[set[str], str]:
+def _shown(cfg: HermesConfig, capsys: pytest.CaptureFixture[str], agent: Any = None) -> tuple[set[str], str]:
     capsys.readouterr()
-    _slash_toolsets("", {"cfg": cfg})
+    _slash_toolsets("", {"cfg": cfg, "agent": agent})
     out = capsys.readouterr().out
     return set(re.findall(r"✓ (\w+)", out)), out
 
 
-def _bound_toolsets(cfg: HermesConfig, ws: Path) -> set[str]:
-    graph = create_hermes_agent(
+def _agent(cfg: HermesConfig, ws: Path) -> Any:
+    return create_hermes_agent(
         cfg,
         model=_Fake(messages=iter([AIMessage("ok")])),
         aux_model=_Fake(messages=iter([AIMessage("x")] * 5)),
         workspace=ws,
     )
-    tools = graph.nodes["tools"].bound.tools_by_name
+
+
+def _bound_toolsets(graph: Any) -> set[str]:
+    tools = set(graph.nodes["tools"].bound.tools_by_name)
+    if not graph.langstage_hermes_has_shell:
+        # deepagents drops `execute` from what the model sees without a sandbox backend (gh #251).
+        tools.discard("execute")
     return {toolset_of(name) for name in tools} & set(IMPLEMENTED_TOOLSETS)
 
 
@@ -72,8 +78,9 @@ def _bound_toolsets(cfg: HermesConfig, ws: Path) -> set[str]:
 )
 def test_the_tick_marks_match_the_bound_tools(home: Path, capsys: pytest.CaptureFixture[str], overrides: dict) -> None:
     cfg = HermesConfig.resolve(overrides=overrides)
-    shown, _ = _shown(cfg, capsys)
-    assert shown == _bound_toolsets(cfg, home)
+    graph = _agent(cfg, home)
+    shown, _ = _shown(cfg, capsys, graph)
+    assert shown == _bound_toolsets(graph)
 
 
 def test_the_issue_repro_says_why_cronjob_is_off(home: Path, capsys: pytest.CaptureFixture[str]) -> None:

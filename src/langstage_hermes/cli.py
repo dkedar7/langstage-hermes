@@ -1015,6 +1015,7 @@ def _slash_toolsets(args: str, state: dict[str, Any]) -> bool:
     """
     from langstage_hermes.tools.toolsets import (
         IMPLEMENTED_TOOLSETS,
+        NO_SHELL_REASON,
         TOOLSETS,
         config_off_reason,
         resolve_enabled,
@@ -1069,6 +1070,10 @@ def _slash_toolsets(args: str, state: dict[str, Any]) -> bool:
         # `[cron] agent_tool = false` (the default) for cronjob (gh #248), both memory
         # layers off for memory (gh #228). Same check as `langstage-hermes tools`.
         off = config_off_reason(ts, cfg) if ts in enabled else None
+        no_shell = getattr(state.get("agent"), "langstage_hermes_has_shell", None) is False
+        if not off and ts == "terminal" and ts in enabled and no_shell:
+            # The built-in agent's default backend has no shell, so no `execute` (gh #251).
+            off = NO_SHELL_REASON
         if off:
             click.echo(click.style(f"  ✗ {ts}  ({off})", fg="bright_black"))
         elif ts in enabled:

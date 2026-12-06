@@ -2,6 +2,17 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.19] - 2026-12-05
+
+### Fixed
+- **Chat `/toolsets` and the default prompt no longer promise a shell the agent lacks (gh #251).**
+  The agent `chat` builds uses the default workspace backend, which has no shell, so the
+  model never gets `execute`. `/toolsets` still showed `✓ terminal` and the default identity
+  told the model it could run "terminal commands, code execution". `/toolsets` now shows
+  `✗ terminal  (off: no sandbox backend; the default workspace backend has no shell)`, and
+  the identity says a shell is available only depending on configuration. With a sandbox
+  backend (`create_hermes_agent(backend=...)`) terminal still shows ✓.
+
 ## [0.5.18] - 2026-12-02
 
 ### Fixed
