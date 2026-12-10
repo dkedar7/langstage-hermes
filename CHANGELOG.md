@@ -2,6 +2,21 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.20] - 2026-12-10
+
+### Fixed
+- **A cron job runs in the directory it was created in (gh #253).** A job never recorded
+  where it was created, so its file tools were rooted at the directory of whatever ran
+  the tick (`cron daemon`, `cron run-due`, a crontab or systemd unit), usually `~` or
+  `/`. "A summary of this repo every morning" read and wrote the wrong folder. A new
+  job now records its `workdir`: the active workspace (`chat --workspace`,
+  `[workspace] root`, `LANGSTAGE_WORKSPACE_ROOT`), else the current directory. The
+  agent's file tools are rooted there, and a script job runs with it as its working
+  directory. `cron create --workdir DIR` sets it explicitly, and `cron list` shows it
+  (`dir=…`, and `workdir` in `--json`). If the directory no longer exists, the run
+  fails with `workdir missing: …` instead of falling back to the daemon's directory.
+  Jobs created before 0.5.20 have no `workdir` and run as before.
+
 ## [0.5.19] - 2026-12-05
 
 ### Fixed

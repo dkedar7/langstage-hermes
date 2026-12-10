@@ -38,7 +38,7 @@ def test_cron_list_json_shape(tmp_hermes_home: Path):
     data = json.loads(r.output)
     assert data["count"] == len(data["jobs"]) == 1
     row = data["jobs"][0]
-    assert set(row) == {"id", "name", "schedule", "state", "next_run", "last_run", "last_status", "model"}
+    assert set(row) == {"id", "name", "schedule", "state", "next_run", "last_run", "last_status", "model", "workdir"}
     assert row["id"] == job["id"]
     assert row["name"] == "nightly"
     assert row["schedule"] == "every 5m"
@@ -67,7 +67,7 @@ def test_cron_create_json_shape(tmp_hermes_home: Path):
     r = CliRunner().invoke(cli, ["cron", "create", "--prompt", "summarize inbox", "--schedule", "every 2h", "--json"])
     assert r.exit_code == 0, r.output
     data = json.loads(r.output)
-    assert set(data) == {"id", "name", "schedule", "next_run"}
+    assert set(data) == {"id", "name", "schedule", "next_run", "workdir"}
     assert data["name"] == "summarize inbox"
     # `schedule` is the canonical display form (exact, largest whole unit; gh #149).
     assert data["schedule"] == "every 2h"

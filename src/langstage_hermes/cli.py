@@ -2972,6 +2972,7 @@ def _cron_job_json(job: dict[str, Any]) -> dict[str, Any]:
         "last_run": job.get("last_run_at"),
         "last_status": job.get("last_status"),
         "model": job.get("model"),
+        "workdir": job.get("workdir"),
     }
 
 
@@ -2998,7 +2999,7 @@ def cron_list(as_json: bool) -> None:
             f"  {job['id']}  {job.get('name', '?'):<30} "
             f"[{job.get('schedule_display', '?'):<20}] "
             f"state={job.get('state', '?'):<10} "
-            f"next={job.get('next_run_at') or '—'}"
+            f"next={job.get('next_run_at') or '—'}" + (f"  dir={job['workdir']}" if job.get("workdir") else "")
         )
 
 
@@ -3012,15 +3013,21 @@ def cron_list(as_json: bool) -> None:
 )
 @click.option("--name", default=None, help="Friendly name (defaults to first 50 chars of prompt).")
 @click.option("--model", default=None, help="Per-job model override.")
+@click.option(
+    "--workdir",
+    default=None,
+    type=click.Path(exists=True, file_okay=False),
+    help="Directory the job runs in (default: the workspace root, else the current directory).",
+)
 @click.option("--json", "as_json", is_flag=True, help="Emit structured JSON for scripting / CI.")
-def cron_create(prompt: str, schedule_expr: str, name: str | None, model: str | None, as_json: bool) -> None:
-    """Create a new cron job."""
+def cron_create(prompt: str, schedule_expr: str, name: str | None, model: str | None, workdir: str | None, as_json: bool) -> None:
+    """Create a new cron job. It runs in the directory it was created in."""
     import json as _json
 
     from langstage_hermes.cron.jobs import create_job
 
     try:
-        job = create_job(prompt, schedule_expr, name=name, model=model)
+        job = create_job(prompt, schedule_expr, name=name, model=model, workdir=workdir)
     except ValueError as e:
         # An invalid --schedule is a usage error (64, ADR 0007); emit the reason as
         # a parseable object in --json mode instead of the human stderr line.
@@ -3037,12 +3044,13 @@ def cron_create(prompt: str, schedule_expr: str, name: str | None, model: str | 
                     "name": job["name"],
                     "schedule": job.get("schedule_display"),
                     "next_run": job.get("next_run_at"),
+                    "workdir": job.get("workdir"),
                 },
                 default=str,
             )
         )
     else:
-        click.echo(f"Created cron job {job['id']} ({job['name']}); next run {job['next_run_at']}.")
+        click.echo(f"Created cron job {job['id']} ({job['name']}); next run {job['next_run_at']}; runs in {job['workdir']}.")
 
 
 @cron.command("delete")
