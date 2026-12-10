@@ -310,6 +310,8 @@ agent_tool = true   # or LANGSTAGE_HERMES_CRON_AGENT_TOOL=true
 
 With it on, you can ask in a chat for "a summary of this repo every morning at 9" and the agent schedules the job itself. `list`, `show`, `pause` and `delete` run straight away. `create`, `resume` and `run-now` start or restart unattended runs, so they pause first and show you what the agent wants to schedule or run, and nothing happens until you approve. The web and terminal stages show their usual Approve / Reject controls. `langstage-hermes chat` asks `approve? [y/N, or type a reason to reject]` (`/yolo` approves automatically). A cron run's own agent never gets the tool, and `[agent] disabled_toolsets = ["cronjob"]` turns it off even with the flag on.
 
+A job runs in the directory it was created in: the chat's workspace (`--workspace`, `[workspace] root`), else the current directory, wherever the daemon or `cron run-due` is started. `cron create --workdir DIR` sets it, and `cron list` shows it. Jobs created before 0.5.20 run in the daemon's directory, as before.
+
 ## Architecture
 
 See [SPEC.md](./SPEC.md) for the full 21-section requirements doc. Top-level layout:

@@ -149,7 +149,10 @@ def _cronjob_impl(
             )
         except (ValueError, RuntimeError) as e:
             return f"Error creating cron job: {e}"
-        return f"Created cron job `{job['id']}` ({job['name']}) [{job['schedule_display']}], next run at {job['next_run_at']}."
+        return (
+            f"Created cron job `{job['id']}` ({job['name']}) [{job['schedule_display']}], "
+            f"next run at {job['next_run_at']}; runs in {job['workdir']}."
+        )
 
     if act == "list":
         items = cron_jobs.list_jobs()

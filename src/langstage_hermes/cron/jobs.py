@@ -458,6 +458,23 @@ def _normalize_skill_list(skill: str | None, skills: Any) -> list[str]:
 # ── public API ─────────────────────────────────────────────────────
 
 
+def _default_workdir(workdir: str | os.PathLike | None) -> str:
+    """The absolute directory a new job runs in (gh #253).
+
+    An explicit ``workdir`` is made absolute; otherwise it is the active workspace
+    root (``--workspace`` / ``[workspace] root`` / ``LANGSTAGE_WORKSPACE_ROOT`` in a
+    chat), else the current directory, i.e. where the job was created.
+    """
+    if workdir:
+        return str(Path(workdir).expanduser().resolve())
+    try:
+        from langstage_core import workspace_root
+
+        return str(Path(workspace_root()).resolve())
+    except Exception:  # pragma: no cover - core always present
+        return str(Path.cwd().resolve())
+
+
 def create_job(
     prompt: str | None,
     schedule: str,
@@ -536,7 +553,7 @@ def create_job(
         "deliver": deliver,
         "origin": origin,
         "enabled_toolsets": list(enabled_toolsets) if enabled_toolsets else None,
-        "workdir": workdir,
+        "workdir": _default_workdir(workdir),
         "profile": profile,
     }
     next_run = compute_next_run(job)

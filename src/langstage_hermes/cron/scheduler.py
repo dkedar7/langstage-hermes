@@ -229,7 +229,28 @@ def _pid_lockfile(lock_path: Path) -> Iterator[None]:
 # ── job execution ──────────────────────────────────────────────────
 
 
-def _run_script(script_path: str, *, timeout: int = 300) -> tuple[bool, str]:
+def _job_workdir(job: dict[str, Any]) -> tuple[str | None, str | None]:
+    """``(workdir, error)`` for a job: the directory it was created in (gh #253).
+
+    ``(None, None)`` for a job created before 0.5.20 (no ``workdir``): it keeps
+    running in the process's own directory, as before. A recorded directory that no
+    longer exists is an error, never a silent fallback to the daemon's cwd.
+    """
+    workdir = job.get("workdir")
+    if not workdir:
+        return None, None
+    if not Path(workdir).is_dir():
+        return None, (
+            f"[workdir missing: {workdir} no longer exists. The job runs in the "
+            "directory it was created in; recreate the directory, or delete the job "
+            "and create it again from the new location.]"
+        )
+    return str(workdir), None
+
+
+def _run_script(
+    script_path: str, *, timeout: int = 300, cwd: str | None = None
+) -> tuple[bool, str]:
     """Run a script (under ``<HERMES_HOME>/scripts/``) and return (ok, stdout).
 
     ``.sh`` / ``.bash`` execute via ``bash``; everything else via the current
@@ -254,6 +275,7 @@ def _run_script(script_path: str, *, timeout: int = 300) -> tuple[bool, str]:
             text=True,
             timeout=timeout,
             check=False,
+            cwd=cwd,
         )
     except subprocess.TimeoutExpired as e:
         return False, f"script timed out after {timeout}s: {e}"
@@ -303,8 +325,13 @@ def _build_cron_response(job: dict[str, Any], *, prompt: str) -> tuple[bool, str
     # The agent factory may accept a richer context object; we pass what we
     # know. If the signature differs we still try a positional invoke and
     # fall back to a string placeholder so the daemon never crashes a tick.
+    # Root the file tools where the job was created, not the daemon's cwd (gh #253).
+    workdir, _ = _job_workdir(job)
     try:
-        agent = create_hermes_agent(cfg)
+        if workdir:
+            agent = create_hermes_agent(cfg, workspace=workdir)
+        else:
+            agent = create_hermes_agent(cfg)
     except TypeError:  # pragma: no cover - factory shape may evolve
         agent = create_hermes_agent()  # type: ignore[call-arg]
 
@@ -405,12 +432,13 @@ def run_job(job: dict[str, Any]) -> dict[str, Any]:
     delivery_error: str | None = None
     output_path: Path | None = None
 
+    workdir, workdir_error = _job_workdir(job)
     try:
         if job.get("no_agent"):
             script = job.get("script")
             if not script:
                 raise ValueError("no_agent=True but no script set")
-            ok, body = _run_script(script)
+            ok, body = (False, workdir_error) if workdir_error else _run_script(script, cwd=workdir)
             success = ok
             if not ok:
                 error = body
@@ -424,7 +452,10 @@ def run_job(job: dict[str, Any]) -> dict[str, Any]:
                     delivery_error = f"{type(e).__name__}: {e}"
         else:
             prompt = job.get("prompt") or ""
-            ok, response = _build_cron_response(job, prompt=prompt)
+            if workdir_error:
+                ok, response = False, workdir_error
+            else:
+                ok, response = _build_cron_response(job, prompt=prompt)
             success = ok
             if not ok:
                 error = response
