@@ -30,9 +30,7 @@ def _fake():
             [
                 AIMessage(
                     content="",
-                    tool_calls=[
-                        {"name": "write_file", "args": {"file_path": "/report.txt", "content": "summary"}, "id": "c1"}
-                    ],
+                    tool_calls=[{"name": "write_file", "args": {"file_path": "/report.txt", "content": "summary"}, "id": "c1"}],
                 ),
                 AIMessage(content="done"),
             ]
@@ -49,9 +47,7 @@ def dirs(tmp_hermes_home, tmp_path, monkeypatch):
 
     monkeypatch.setattr(ws, "_ACTIVE", None)  # no in-process workspace from an earlier test
     real = A.create_hermes_agent
-    monkeypatch.setattr(
-        A, "create_hermes_agent", lambda cfg=None, **kw: real(cfg, model=_fake(), aux_model=_fake(), **kw)
-    )
+    monkeypatch.setattr(A, "create_hermes_agent", lambda cfg=None, **kw: real(cfg, model=_fake(), aux_model=_fake(), **kw))
     proj, other = tmp_path / "proj", tmp_path / "elsewhere"
     proj.mkdir()
     other.mkdir()
@@ -123,9 +119,7 @@ def test_a_script_job_runs_in_its_workdir(dirs, monkeypatch, tmp_hermes_home):
 def test_cli_create_records_and_lists_the_workdir(dirs, monkeypatch):
     proj, other = dirs
     monkeypatch.chdir(other)
-    r = CliRunner().invoke(
-        main, ["cron", "create", "--prompt", "p", "--schedule", "30m", "--workdir", str(proj), "--json"]
-    )
+    r = CliRunner().invoke(main, ["cron", "create", "--prompt", "p", "--schedule", "30m", "--workdir", str(proj), "--json"])
     assert r.exit_code == 0, r.output
     assert json.loads(r.output)["workdir"] == str(proj.resolve())
     r = CliRunner().invoke(main, ["cron", "list"])
@@ -136,7 +130,5 @@ def test_cli_create_records_and_lists_the_workdir(dirs, monkeypatch):
 
 def test_cli_create_rejects_a_missing_workdir(dirs):
     proj, _ = dirs
-    r = CliRunner().invoke(
-        main, ["cron", "create", "--prompt", "p", "--schedule", "30m", "--workdir", str(proj / "nope")]
-    )
+    r = CliRunner().invoke(main, ["cron", "create", "--prompt", "p", "--schedule", "30m", "--workdir", str(proj / "nope")])
     assert r.exit_code != 0

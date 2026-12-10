@@ -248,9 +248,7 @@ def _job_workdir(job: dict[str, Any]) -> tuple[str | None, str | None]:
     return str(workdir), None
 
 
-def _run_script(
-    script_path: str, *, timeout: int = 300, cwd: str | None = None
-) -> tuple[bool, str]:
+def _run_script(script_path: str, *, timeout: int = 300, cwd: str | None = None) -> tuple[bool, str]:
     """Run a script (under ``<HERMES_HOME>/scripts/``) and return (ok, stdout).
 
     ``.sh`` / ``.bash`` execute via ``bash``; everything else via the current

@@ -2999,8 +2999,7 @@ def cron_list(as_json: bool) -> None:
             f"  {job['id']}  {job.get('name', '?'):<30} "
             f"[{job.get('schedule_display', '?'):<20}] "
             f"state={job.get('state', '?'):<10} "
-            f"next={job.get('next_run_at') or '—'}"
-            + (f"  dir={job['workdir']}" if job.get("workdir") else "")
+            f"next={job.get('next_run_at') or '—'}" + (f"  dir={job['workdir']}" if job.get("workdir") else "")
         )
 
 
@@ -3021,9 +3020,7 @@ def cron_list(as_json: bool) -> None:
     help="Directory the job runs in (default: the workspace root, else the current directory).",
 )
 @click.option("--json", "as_json", is_flag=True, help="Emit structured JSON for scripting / CI.")
-def cron_create(
-    prompt: str, schedule_expr: str, name: str | None, model: str | None, workdir: str | None, as_json: bool
-) -> None:
+def cron_create(prompt: str, schedule_expr: str, name: str | None, model: str | None, workdir: str | None, as_json: bool) -> None:
     """Create a new cron job. It runs in the directory it was created in."""
     import json as _json
 
@@ -3053,10 +3050,7 @@ def cron_create(
             )
         )
     else:
-        click.echo(
-            f"Created cron job {job['id']} ({job['name']}); next run {job['next_run_at']}; "
-            f"runs in {job['workdir']}."
-        )
+        click.echo(f"Created cron job {job['id']} ({job['name']}); next run {job['next_run_at']}; runs in {job['workdir']}.")
 
 
 @cron.command("delete")
