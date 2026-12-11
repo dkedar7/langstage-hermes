@@ -2,6 +2,16 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.21] - 2026-12-11
+
+### Fixed
+- **`cron create` uses `[workspace] root` from the toml (gh #255).** The terminal
+  `langstage-hermes cron create` only honored `LANGSTAGE_WORKSPACE_ROOT`, so a job
+  created in a project whose `langstage-hermes.toml` / `langstage.toml` sets
+  `[workspace] root` recorded the current directory instead. It now records the
+  resolved workspace root, the value `--show-config` prints and chat's `/cron create`
+  already used. `--workdir` and the env var still take precedence.
+
 ## [0.5.20] - 2026-12-10
 
 ### Fixed

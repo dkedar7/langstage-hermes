@@ -3026,6 +3026,16 @@ def cron_create(prompt: str, schedule_expr: str, name: str | None, model: str | 
 
     from langstage_hermes.cron.jobs import create_job
 
+    if not workdir:
+        # The resolved workspace root (env > [workspace] root in the toml > cwd), the
+        # value --show-config prints and chat's /cron create uses (gh #255).
+        try:
+            root = _load_config().workspace_root
+        except Exception:  # an unreadable config falls back to the core accessor
+            root = None
+        if root:
+            workdir = str(root)
+
     try:
         job = create_job(prompt, schedule_expr, name=name, model=model, workdir=workdir)
     except ValueError as e:
