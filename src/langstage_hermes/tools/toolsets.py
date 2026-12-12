@@ -46,7 +46,7 @@ TOOLSETS: dict[str, list[str]] = {
     "todo": ["todo"],
     # ── Skills / memory / search ─────────────────────────────────────
     "skills": ["skills_list", "skill_view", "skill_manage"],
-    "memory": ["memory"],
+    "memory": ["memory", "memory_recall"],
     "context_engine": [],
     "session_search": ["session_search"],
     # ── Browser automation ───────────────────────────────────────────
@@ -167,6 +167,7 @@ BOUND_TOOLS: dict[str, list[str]] = {
 # A caveat printed next to a toolset by `tools` and `/tools`.
 TOOLSET_NOTES: dict[str, str] = {
     "terminal": "only with a sandbox backend (create_hermes_agent(backend=...)); the default workspace backend has no shell",
+    "memory": 'also memory_recall when memory.provider is set (e.g. "markdown")',
     "cronjob": "off unless [cron] agent_tool = true; create, resume and run-now ask for your approval first",
 }
 

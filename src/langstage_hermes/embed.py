@@ -178,6 +178,7 @@ def hermes_middleware(
     # Shared construction lives in agent.py so this and create_hermes_agent agree.
     from langstage_hermes import agent as _agent
     from langstage_hermes.curator import CuratorMiddleware
+    from langstage_hermes.memory.recall import ProviderRecallMiddleware, wants_recall
     from langstage_hermes.memory.tool import MemoryToolMiddleware, enabled_targets
     from langstage_hermes.prompts import PromptAssemblyMiddleware
     from langstage_hermes.reflection import ReflectionMiddleware
@@ -238,6 +239,13 @@ def hermes_middleware(
     if memory_mw is not None:
         out.append(memory_mw)
         built.append("memory")
+        # `memory.provider` (e.g. markdown notes) as the `memory_recall` tool (gh #257).
+        provider = _agent._resolve_provider(cfg)
+        if wants_recall(provider):
+            recall_mw = ProviderRecallMiddleware(provider, session_id=sid)
+            recall_mw.tools = _allowed(recall_mw.tools)
+            if recall_mw.tools:
+                out.append(recall_mw)
     if "recorder" in wanted:
         out.append(HermesStateRecorderMiddleware(store=store, tools=search_tools, session_id=sid))
         built.append("recorder")

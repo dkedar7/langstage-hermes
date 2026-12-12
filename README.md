@@ -27,7 +27,7 @@ A `deepagents`-built agent with a **closed reflection→skill-creation loop**:
 - A weekly **curator** consolidates skills into umbrellas and archives stale ones.
 - A **frozen-snapshot memory** (`MEMORY.md` + `USER.md`) preserves prefix-cache hits for the entire session.
 - **FTS5 session search** indexes every past conversation in a local SQLite DB.
-- Bundled **MarkdownProvider** that keyword-searches `<HERMES_HOME>/memories/notes/*.md` — drop hand-authored long-form context there and the agent surfaces relevant sections on demand. Zero external dependencies.
+- Bundled **MarkdownProvider** that keyword-searches `<HERMES_HOME>/memories/notes/*.md` — drop hand-authored long-form context there and the agent searches it with its `memory_recall` tool when the notes are relevant. Zero external dependencies.
 
 Designed to be loaded into the LangStage host family without UI changes — set `LANGSTAGE_AGENT_SPEC=langstage_hermes.agent:graph` in any of them.
 
@@ -174,7 +174,7 @@ langstage-hermes search "python"          # finds the demo session
 
 ## Preview your notes
 
-Drop hand-authored long-form context in `<HERMES_HOME>/memories/notes/*.md` and the bundled **MarkdownProvider** surfaces relevant sections to the agent on demand (enable it with `memory.provider = "markdown"`). Preview exactly what it will recall from the terminal — **keyless and offline, no model call** — so note authors get a feedback loop without a chat turn:
+Drop hand-authored long-form context in `<HERMES_HOME>/memories/notes/*.md` and the bundled **MarkdownProvider** surfaces relevant sections to the agent on demand through the `memory_recall` tool (enable it with `memory.provider = "markdown"`). Preview exactly what it will recall from the terminal — **keyless and offline, no model call** — so note authors get a feedback loop without a chat turn:
 
 ```bash
 langstage-hermes memory notes "rollback"            # prints the source file + matching section
@@ -344,7 +344,7 @@ See [SPEC.md](./SPEC.md) for the full 21-section requirements doc. Top-level lay
 | `skill_view` / `skill_manage` / `skills_list` tools | ✅ working |
 | Frozen-snapshot memory (MEMORY.md / USER.md) | ✅ working — verified live (702 bytes written autonomously); also a keyless `langstage-hermes memory show` CLI (`--user` / `--session` / `--json`); every change the agent makes is in `audit log` and can be undone with `audit rollback memory:user <id>` |
 | SQLite FTS5 store + `session_search` (3 modes) | ✅ working — also a keyless `langstage-hermes search` CLI (DISCOVERY / SCROLL / BROWSE, `--json`) |
-| `MarkdownProvider` (bundled, opt-in via `memory.provider="markdown"`; the default is no-op) | ✅ keyword search over `<HERMES_HOME>/memories/notes/*.md` — zero deps; also a keyless `langstage-hermes memory notes` CLI (`--json`) |
+| `MarkdownProvider` (bundled, opt-in via `memory.provider="markdown"`; the default is no-op) | ✅ keyword search over `<HERMES_HOME>/memories/notes/*.md`, given to the agent as `memory_recall` — zero deps; also a keyless `langstage-hermes memory notes` CLI (`--json`) |
 | Iteration budget middleware | ✅ working |
 | Compression middleware (13-section template) | ✅ working |
 | Anthropic `system_and_3` caching strategy | ✅ working |
