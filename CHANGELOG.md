@@ -2,6 +2,22 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.22] - 2026-12-12
+
+### Fixed
+- **`memory.provider = "markdown"` reaches the agent (gh #257).** The provider was
+  built but nothing ever called it, so hand-authored notes in
+  `<HERMES_HOME>/memories/notes/*.md` were invisible to chat even though
+  `memory notes` found them. With a provider set, the agent now has a
+  `memory_recall` tool that searches it and returns the matching sections with their
+  source file. It's a tool rather than text added to every prompt, so the prompt
+  cache stays warm and unrelated sections don't crowd the context. It belongs to the
+  `memory` toolset (`disabled_toolsets = ["memory"]` removes it), and
+  `hermes_middleware()` adds it too. `tools` mentions it in the memory toolset's note.
+- **One note that isn't UTF-8 no longer breaks recall (gh #257).** A note saved in
+  another encoding raised `UnicodeDecodeError` and took down every search, including
+  `memory notes`. It is now skipped with a warning, like an unreadable file.
+
 ## [0.5.21] - 2026-12-11
 
 ### Fixed

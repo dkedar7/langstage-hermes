@@ -44,6 +44,7 @@ from langstage_hermes.memory.provider import (
     ensure_builtin_providers,
     get_provider,
 )
+from langstage_hermes.memory.recall import ProviderRecallMiddleware, wants_recall
 from langstage_hermes.memory.tool import MemoryToolMiddleware, enabled_targets
 from langstage_hermes.model_override import ModelOverrideMiddleware
 from langstage_hermes.plugins.event_bus import PluginEventBus
@@ -109,6 +110,28 @@ def _open_store(cfg: HermesConfig, store: Any = None) -> tuple[Any, Path]:
     db_path = cfg.hermes_home / "state.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
     return SqliteFtsStore(db_path=str(db_path)), db_path
+
+
+def _resolve_provider(cfg: HermesConfig) -> Any:
+    """The configured ``memory.provider`` instance (``None`` when unset)."""
+    # Register the bundled providers (e.g. "markdown") on this runtime path — the
+    # agent factory never ran plugin discovery, so the name wasn't registered and
+    # this crashed with KeyError. And degrade an unknown provider to noop with a
+    # warning rather than crashing the build, as get_provider's docstring promises
+    # (a stale config value shouldn't take down chat/verify). (gh #37)
+    ensure_builtin_providers()
+    provider_name = cfg.memory_provider or ""
+    try:
+        provider_cls = get_provider(provider_name)
+    except KeyError as e:
+        log.warning(
+            "memory.provider=%r is not registered; falling back to the no-op provider. (%s)",
+            provider_name,
+            e,
+        )
+        provider_cls = NoopMemoryProvider
+    provider = provider_cls() if provider_cls else None
+    return provider
 
 
 def _open_library(cfg: HermesConfig, sid: str, db_path: Path) -> SkillLibrary:
@@ -262,23 +285,7 @@ def create_hermes_agent(
         aux_model = _init_chat_model(cfg.model_aux) if cfg.model_aux else main_model
 
     # ── memory provider plugin (single-select) ───────────────────────────
-    # Register the bundled providers (e.g. "markdown") on this runtime path — the
-    # agent factory never ran plugin discovery, so the name wasn't registered and
-    # this crashed with KeyError. And degrade an unknown provider to noop with a
-    # warning rather than crashing the build, as get_provider's docstring promises
-    # (a stale config value shouldn't take down chat/verify). (gh #37)
-    ensure_builtin_providers()
-    provider_name = cfg.memory_provider or ""
-    try:
-        provider_cls = get_provider(provider_name)
-    except KeyError as e:
-        log.warning(
-            "memory.provider=%r is not registered; falling back to the no-op provider. (%s)",
-            provider_name,
-            e,
-        )
-        provider_cls = NoopMemoryProvider
-    provider = provider_cls() if provider_cls else None
+    provider = _resolve_provider(cfg)
 
     # ── enabled toolsets (after disabled_toolsets filter) ────────────────
     enabled_toolsets = _enabled_toolsets(cfg)
@@ -360,6 +367,8 @@ def create_hermes_agent(
         # Memory snapshot loader / writer.
         # memory.memory_enabled / user_profile_enabled gate each layer (gh #228).
         MemoryToolMiddleware.from_config(cfg),
+        # `memory.provider` (e.g. markdown notes) reaches the model as `memory_recall` (gh #257).
+        *([ProviderRecallMiddleware(provider, session_id=sid)] if wants_recall(provider) else []),
         # FTS5 recorder — writes every turn to the SQLite store.
         HermesStateRecorderMiddleware(store=store),
         # Reflection — counts tool calls, spawns review subagent on threshold.

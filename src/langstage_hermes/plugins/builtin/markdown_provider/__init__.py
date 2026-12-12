@@ -119,7 +119,7 @@ def search_notes(query: str, notes_dir: Path, *, limit: int = 5) -> list[str]:
     for path in sorted(notes_dir.glob("*.md")):
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:  # one bad note never hides the rest (gh #257)
             logger.warning("MarkdownProvider: could not read %s: %s", path, exc)
             continue
         for section in _split_into_sections(content):
