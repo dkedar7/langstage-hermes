@@ -56,3 +56,26 @@ def test_explicit_workdir_wins_over_the_toml(proj, tmp_path):
 
 def test_no_toml_is_the_current_directory(proj):
     assert _create() == str(proj.resolve())
+
+
+# ── a workspace root that doesn't exist yet (gh #259) ────────────────
+
+
+def test_a_missing_toml_root_is_created(proj):
+    (proj / "langstage-hermes.toml").write_text('[workspace]\nroot = "work"\n')
+    assert _create() == str((proj / "work").resolve())
+    assert (proj / "work").is_dir()
+
+
+def test_a_missing_env_root_is_created(proj, monkeypatch, tmp_path):
+    monkeypatch.setenv("LANGSTAGE_WORKSPACE_ROOT", str(tmp_path / "nope" / "deeper"))
+    assert _create() == str((tmp_path / "nope" / "deeper").resolve())
+    assert (tmp_path / "nope" / "deeper").is_dir()
+
+
+def test_a_root_that_is_a_file_is_a_usage_error(proj):
+    (proj / "work").write_text("not a dir")
+    (proj / "langstage-hermes.toml").write_text('[workspace]\nroot = "work"\n')
+    r = CliRunner().invoke(main, ["cron", "create", "--prompt", "p", "--schedule", "@daily", "--json"])
+    assert r.exit_code == 64, r.output
+    assert "can't be created" in json.loads(r.output)["error"]

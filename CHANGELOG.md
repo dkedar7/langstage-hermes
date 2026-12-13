@@ -2,6 +2,17 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.23] - 2026-12-13
+
+### Fixed
+- **`cron create` creates a workspace root that doesn't exist yet (gh #259).** A job
+  whose directory came from `[workspace] root` or `LANGSTAGE_WORKSPACE_ROOT` was
+  created even when that directory didn't exist, and then every run failed with
+  `workdir missing`. The root is now created, as `chat` does for the same value; a
+  root that can't be created (a file is in the way) is a usage error (exit 64). The
+  run-time message now says the directory "does not exist" rather than "no longer
+  exists".
+
 ## [0.5.22] - 2026-12-12
 
 ### Fixed

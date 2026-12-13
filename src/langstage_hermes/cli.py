@@ -3035,6 +3035,17 @@ def cron_create(prompt: str, schedule_expr: str, name: str | None, model: str | 
             root = None
         if root:
             workdir = str(root)
+            # A workspace root that doesn't exist yet is created, as chat does for the
+            # same value; otherwise every run would fail with "workdir missing" (gh #259).
+            try:
+                Path(workdir).expanduser().mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                msg = f"workspace root {workdir} can't be created ({e}); set --workdir or fix [workspace] root"
+                if as_json:
+                    click.echo(_json.dumps({"error": msg}))
+                else:
+                    click.echo(click.style(f"Error: {msg}", fg="red"), err=True)
+                sys.exit(EXIT_USAGE)
 
     try:
         job = create_job(prompt, schedule_expr, name=name, model=model, workdir=workdir)
