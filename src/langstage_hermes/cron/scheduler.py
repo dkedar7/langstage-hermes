@@ -241,7 +241,7 @@ def _job_workdir(job: dict[str, Any]) -> tuple[str | None, str | None]:
         return None, None
     if not Path(workdir).is_dir():
         return None, (
-            f"[workdir missing: {workdir} no longer exists. The job runs in the "
+            f"[workdir missing: {workdir} does not exist. The job runs in the "
             "directory it was created in; recreate the directory, or delete the job "
             "and create it again from the new location.]"
         )
