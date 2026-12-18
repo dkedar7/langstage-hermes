@@ -980,10 +980,10 @@ def _slash_tools(args: str, state: dict[str, Any]) -> bool:
     """Inline summary of implemented toolsets — full taxonomy via `tools` subcommand."""
     from langstage_hermes.tools.toolsets import (
         IMPLEMENTED_TOOLSETS,
-        TOOLSET_NOTES,
         TOOLSETS,
-        bound_tools_for,
         config_off_reason,
+        given_tools_for,
+        toolset_note,
     )
 
     cfg = state.get("cfg")
@@ -993,9 +993,10 @@ def _slash_tools(args: str, state: dict[str, Any]) -> bool:
         if off:
             click.echo(click.style(f"  ✗ {ts:<18}  ({off})", fg="bright_black"))
             continue
-        click.echo(f"  ● {ts:<18}  {', '.join(bound_tools_for(ts))}")
-        if ts in TOOLSET_NOTES:
-            click.echo(click.style(f"      ({TOOLSET_NOTES[ts]})", fg="bright_black"))
+        click.echo(f"  ● {ts:<18}  {', '.join(given_tools_for(ts, cfg))}")
+        note = toolset_note(ts, cfg)
+        if note:
+            click.echo(click.style(f"      ({note})", fg="bright_black"))
     stubbed = len(TOOLSETS) - len(IMPLEMENTED_TOOLSETS)
     click.echo(
         click.style(
@@ -1840,25 +1841,36 @@ def _parse_note_snippet(snippet: str) -> tuple[str | None, str]:
     return None, snippet
 
 
-def _render_notes_human(query: str, notes_dir: Path, snippets: list[str]) -> None:
+def _render_notes_human(query: str, notes_dir: Path, snippets: list[str], off: str | None = None) -> None:
     """Compact, colored render of note-recall hits — mirrors ``search``'s
-    discovery render (cyan header, source id per hit, dim body). ASCII markers."""
+    discovery render (cyan header, source id per hit, dim body). ASCII markers.
+
+    ``off`` is why the agent won't recall these notes (``None`` when it will). The
+    preview still runs, but says so, since ``memory.provider`` is unset by default (gh #261).
+    """
+    off_line = f"note: the agent won't recall these notes: {off}." if off else None
     if not snippets:
         # Distinguish "no notes authored yet" from "notes exist, none matched" —
         # the first is a setup gap worth pointing at, the second is just a miss.
         has_notes = notes_dir.is_dir() and any(notes_dir.glob("*.md"))
         if not has_notes:
             click.echo(click.style(f"No notes yet at {notes_dir}.", fg="yellow"))
-            click.echo(
-                click.style(
+            if off:
+                hint = (
+                    f"  Hand-authored *.md files in {notes_dir} can give the agent context on demand, "
+                    f"but recall is off: {off}. Re-run this to preview what it would recall."
+                )
+            else:
+                hint = (
                     f"  Drop hand-authored context in {notes_dir} as one or more *.md files "
                     "and the agent surfaces relevant sections on demand. Re-run this to preview "
-                    "what it will recall.",
-                    fg="bright_black",
+                    "what it will recall."
                 )
-            )
+            click.echo(click.style(hint, fg="bright_black"))
         else:
             click.echo(f'No notes match "{query}".')
+            if off_line:
+                click.echo(click.style(off_line, fg="yellow"))
         return
     click.echo(click.style(f'Notes matching "{query}" — {len(snippets)} section(s):', fg="cyan"))
     for snip in snippets:
@@ -1868,6 +1880,8 @@ def _render_notes_human(query: str, notes_dir: Path, snippets: list[str]) -> Non
         for line in section.splitlines():
             click.echo(click.style(f"      {line}", fg="bright_black"))
         click.echo("")
+    if off_line:
+        click.echo(click.style(off_line, fg="yellow"))
 
 
 @cli.group()
@@ -1899,16 +1913,24 @@ def memory_notes(query: tuple[str, ...], limit: int, as_json: bool) -> None:
 
     from langstage_hermes.config import hermes_home
     from langstage_hermes.plugins.builtin.markdown_provider import search_notes
+    from langstage_hermes.tools.toolsets import recall_off_reason
 
     query_str = " ".join(query).strip()
     notes_dir = hermes_home() / "memories" / "notes"
+    # Whether the agent would recall these notes at all (gh #261). A config that
+    # doesn't resolve shouldn't block the offline preview, so it's then unknown.
+    try:
+        off = recall_off_reason(_load_config(), provider="markdown")
+        enabled: bool | None = off is None
+    except Exception:
+        off, enabled = None, None
 
     # An empty query can't match anything (search_notes drops <3-char tokens and a
     # bare query tokenizes to nothing) — name the requirement instead of silently
     # reporting "no notes match".
     if not query_str:
         if as_json:
-            click.echo(_json.dumps({"query": "", "count": 0, "results": []}))
+            click.echo(_json.dumps({"query": "", "count": 0, "results": [], "enabled": enabled, "off_reason": off}))
         else:
             click.echo(click.style('Provide a query, e.g. `langstage-hermes memory notes "rollback"`.', fg="yellow"))
         return
@@ -1921,10 +1943,12 @@ def memory_notes(query: tuple[str, ...], limit: int, as_json: bool) -> None:
             for snip in snippets
             for file, section in [_parse_note_snippet(snip)]
         ]
-        click.echo(_json.dumps({"query": query_str, "count": len(results), "results": results}))
+        click.echo(
+            _json.dumps({"query": query_str, "count": len(results), "results": results, "enabled": enabled, "off_reason": off})
+        )
         return
 
-    _render_notes_human(query_str, notes_dir, snippets)
+    _render_notes_human(query_str, notes_dir, snippets, off)
 
 
 @memory.command("show")
@@ -2099,10 +2123,10 @@ def tools(toolset_filter: str | None, implemented_only: bool) -> None:
     """
     from langstage_hermes.tools.toolsets import (
         IMPLEMENTED_TOOLSETS,
-        TOOLSET_NOTES,
         TOOLSETS,
-        bound_tools_for,
         config_off_reason,
+        given_tools_for,
+        toolset_note,
     )
 
     try:
@@ -2125,7 +2149,8 @@ def tools(toolset_filter: str | None, implemented_only: bool) -> None:
         mark = ("✗" if off else "●") if is_impl else "○"
         # An implemented toolset lists the names the model is given, which for
         # deepagents' tools differ from the Hermes names in TOOLSETS (gh #205).
-        names = bound_tools_for(ts) if is_impl else TOOLSETS[ts]
+        # memory_recall is listed only when memory.provider binds it (gh #261).
+        names = given_tools_for(ts, cfg) if is_impl else TOOLSETS[ts]
         header_color = "cyan" if (is_impl and not off) else "bright_black"
         if not is_impl:
             suffix = "  (declared, not bound into the agent)"
@@ -2138,8 +2163,9 @@ def tools(toolset_filter: str | None, implemented_only: bool) -> None:
         )
         for name in names:
             click.echo(click.style(f"      · {name}", fg="bright_black"))
-        if is_impl and ts in TOOLSET_NOTES:
-            click.echo(click.style(f"      ({TOOLSET_NOTES[ts]})", fg="yellow"))
+        note = toolset_note(ts, cfg) if is_impl else None
+        if note:
+            click.echo(click.style(f"      ({note})", fg="yellow"))
         shown += 1
     if shown == 0:
         if toolset_filter and toolset_filter not in TOOLSETS:

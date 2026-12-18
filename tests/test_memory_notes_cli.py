@@ -72,7 +72,8 @@ def test_notes_json_shape(home_with_deploy_note: Path):
     res = CliRunner().invoke(cli, ["memory", "notes", "rollback", "--json"])
     assert res.exit_code == 0, res.output
     data = json.loads(res.output)
-    assert set(data) == {"query", "count", "results"}
+    # `enabled` / `off_reason`: whether the agent would recall these notes (gh #261).
+    assert set(data) == {"query", "count", "results", "enabled", "off_reason"}
     assert data["query"] == "rollback"
     assert data["count"] == len(data["results"]) == 1
     hit = data["results"][0]
@@ -136,7 +137,8 @@ def test_notes_absent_dir_is_graceful_and_creates_nothing(tmp_hermes_home: Path)
 def test_notes_absent_dir_json_is_empty(tmp_hermes_home: Path):
     res = CliRunner().invoke(cli, ["memory", "notes", "rollback", "--json"])
     assert res.exit_code == 0, res.output
-    assert json.loads(res.output) == {"query": "rollback", "count": 0, "results": []}
+    data = json.loads(res.output)
+    assert {k: data[k] for k in ("query", "count", "results")} == {"query": "rollback", "count": 0, "results": []}
 
 
 # ── empty query ────────────────────────────────────────────────────
@@ -151,4 +153,6 @@ def test_notes_empty_query_names_the_requirement(home_with_deploy_note: Path):
 def test_notes_empty_query_json_is_empty(home_with_deploy_note: Path):
     res = CliRunner().invoke(cli, ["memory", "notes", "--json"])
     assert res.exit_code == 0, res.output
-    assert json.loads(res.output) == {"query": "", "count": 0, "results": []}
+    data = json.loads(res.output)
+    assert {k: data[k] for k in ("query", "count", "results")} == {"query": "", "count": 0, "results": []}
+    assert "enabled" in data and "off_reason" in data

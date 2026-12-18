@@ -2,6 +2,21 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.24] - 2026-12-18
+
+### Fixed
+- **`memory notes` says when the agent won't recall your notes, and `tools` lists
+  `memory_recall` only when it's bound (gh #261).** `memory.provider` is unset by
+  default, so the agent has no `memory_recall` tool and never reads
+  `<HERMES_HOME>/memories/notes`. The preview still ran as if it would, and its
+  empty-state hint promised the agent "surfaces relevant sections on demand". It still
+  previews, but now adds `note: the agent won't recall these notes: memory.provider is
+  not set; set [memory] provider = "markdown" ...`. The same note covers an unknown
+  provider, a disabled `memory` toolset, or both memory layers off. `--json` gains
+  `enabled` and `off_reason`. `tools` and `/tools` list `memory_recall` under `memory`
+  (`2 tool(s)`) when the agent gets it, and otherwise say why it's off instead of the
+  old static "(also memory_recall when ...)" note.
+
 ## [0.5.23] - 2026-12-13
 
 ### Fixed

@@ -178,7 +178,7 @@ Drop hand-authored long-form context in `<HERMES_HOME>/memories/notes/*.md` and 
 
 ```bash
 langstage-hermes memory notes "rollback"            # prints the source file + matching section
-langstage-hermes memory notes "rollback" --json     # {"query", "count", "results":[{file, section, snippet}]}
+langstage-hermes memory notes "rollback" --json     # {"query", "count", "results":[{file, section, snippet}], "enabled", "off_reason"}
 ```
 
 Recall is the same dumb-but-robust keyword overlap the agent uses (query tokens ≥ 3 chars, ranked by distinct hits). `--limit N` caps the sections returned; a missing/empty notes dir or a no-match query prints a clear message, never a traceback.
@@ -348,7 +348,7 @@ See [SPEC.md](./SPEC.md) for the full 21-section requirements doc. Top-level lay
 | Iteration budget middleware | ✅ working |
 | Compression middleware (13-section template) | ✅ working |
 | Anthropic `system_and_3` caching strategy | ✅ working |
-| Tool registry + 33-toolset enum | ✅ working — `langstage-hermes tools` lists the tool names the model is actually given, marking toolsets your config turns off (`[agent] disabled_toolsets`, or `cronjob` without `[cron] agent_tool = true`) with `✗`; `clarify` is declared but not bound |
+| Tool registry + 33-toolset enum | ✅ working — `langstage-hermes tools` lists the tool names the model is actually given, marking toolsets your config turns off (`[agent] disabled_toolsets`, or `cronjob` without `[cron] agent_tool = true`) with `✗`, and lists `memory_recall` only when `memory.provider` gives it to the agent; `clarify` is declared but not bound |
 | `LocalEnvironment` terminal backend | ✅ working (Git Bash on Windows); the agent gets the `execute` shell tool only when built with a sandbox `backend=` — the default workspace backend has no shell |
 | `DockerEnvironment` | ✅ working (gated on `docker info` reachability) |
 | `SshEnvironment` | ✅ working (paramiko-backed, behind `[ssh]` extra) |
