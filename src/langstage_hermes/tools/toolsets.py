@@ -247,6 +247,56 @@ def config_off_reason(toolset: str, cfg) -> str | None:
     return None
 
 
+RECALL_TURN_ON = 'set [memory] provider = "markdown" (or LANGSTAGE_HERMES_MEMORY_PROVIDER=markdown)'
+
+
+def recall_off_reason(cfg, *, provider: str | None = None) -> str | None:
+    """Why the model isn't given ``memory_recall``, or ``None`` when it is (gh #261).
+
+    Mirrors ``create_hermes_agent``: a registered, non-no-op ``memory.provider``
+    adds the tool, and the build drops it along with the rest of the ``memory``
+    toolset. With ``provider`` given, the configured provider must also be that
+    one (``memory notes`` previews only the bundled ``markdown`` provider).
+    """
+    from langstage_hermes.memory.provider import NoopMemoryProvider, available_providers, ensure_builtin_providers, get_provider
+
+    name = getattr(cfg, "memory_provider", "") or ""
+    if not name:
+        return f"memory.provider is not set; {RECALL_TURN_ON} to turn it on"
+    ensure_builtin_providers()
+    try:
+        cls = get_provider(name)
+    except KeyError:
+        known = [p for p in available_providers() if p and not issubclass(get_provider(p), NoopMemoryProvider)]
+        return f"memory.provider = {name!r} is not a registered provider (available: {', '.join(known)})"
+    if issubclass(cls, NoopMemoryProvider):
+        return f"memory.provider is the no-op provider; {RECALL_TURN_ON} to turn it on"
+    if provider is not None and name != provider:
+        return f"memory.provider = {name!r}, which doesn't read these notes; {RECALL_TURN_ON} to use them"
+    off = config_off_reason("memory", cfg)
+    if off:
+        return f"the memory toolset is {off.removeprefix('off: ')}" if off.startswith("disabled") else off.removeprefix("off: ")
+    return None
+
+
+def given_tools_for(toolset: str, cfg) -> list[str]:
+    """``bound_tools_for`` plus ``memory_recall`` when the resolved config binds it (gh #261)."""
+    names = bound_tools_for(toolset)
+    if toolset == "memory" and cfg is not None and recall_off_reason(cfg) is None:
+        names.append("memory_recall")
+    return names
+
+
+def toolset_note(toolset: str, cfg) -> str | None:
+    """The caveat ``tools`` and ``/tools`` print under ``toolset`` for this config."""
+    if toolset != "memory" or cfg is None:
+        return TOOLSET_NOTES.get(toolset)
+    if config_off_reason("memory", cfg):
+        return None  # the header already says why the whole toolset is off
+    off = recall_off_reason(cfg)
+    return None if off is None else f"memory_recall off: {off}"
+
+
 def backend_has_shell(backend) -> bool:
     """Whether ``backend`` runs commands, so deepagents gives the model ``execute`` (gh #251).
 
@@ -332,8 +382,11 @@ __all__ = [
     "TOOLSET_NOTES",
     "all_toolset_names",
     "bound_tools_for",
+    "given_tools_for",
     "is_implemented",
+    "recall_off_reason",
     "register_implemented_tools",
     "resolve_enabled",
     "tools_for",
+    "toolset_note",
 ]
