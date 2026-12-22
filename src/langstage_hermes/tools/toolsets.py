@@ -250,6 +250,28 @@ def config_off_reason(toolset: str, cfg) -> str | None:
 RECALL_TURN_ON = 'set [memory] provider = "markdown" (or LANGSTAGE_HERMES_MEMORY_PROVIDER=markdown)'
 
 
+def memory_provider_problem(cfg) -> str | None:
+    """Why ``memory.provider`` can't be used, or ``None`` (unset, or registered).
+
+    A name that isn't registered (a typo, the wrong case, a provider that isn't
+    shipped) makes the agent fall back to the no-op provider at build time (#37),
+    so ``memory_recall`` is never given. ``doctor`` and ``verify`` fail on it (gh #263);
+    ``tools`` and ``memory notes`` print the same line.
+    """
+    from langstage_hermes.memory.provider import NoopMemoryProvider, available_providers, ensure_builtin_providers, get_provider
+
+    name = getattr(cfg, "memory_provider", "") or ""
+    if not name:
+        return None
+    ensure_builtin_providers()
+    try:
+        get_provider(name)
+    except KeyError:
+        known = [p for p in available_providers() if p and not issubclass(get_provider(p), NoopMemoryProvider)]
+        return f"memory.provider = {name!r} is not a registered provider (available: {', '.join(known)})"
+    return None
+
+
 def recall_off_reason(cfg, *, provider: str | None = None) -> str | None:
     """Why the model isn't given ``memory_recall``, or ``None`` when it is (gh #261).
 
@@ -258,17 +280,16 @@ def recall_off_reason(cfg, *, provider: str | None = None) -> str | None:
     toolset. With ``provider`` given, the configured provider must also be that
     one (``memory notes`` previews only the bundled ``markdown`` provider).
     """
-    from langstage_hermes.memory.provider import NoopMemoryProvider, available_providers, ensure_builtin_providers, get_provider
+    from langstage_hermes.memory.provider import NoopMemoryProvider, ensure_builtin_providers, get_provider
 
     name = getattr(cfg, "memory_provider", "") or ""
     if not name:
         return f"memory.provider is not set; {RECALL_TURN_ON} to turn it on"
+    problem = memory_provider_problem(cfg)
+    if problem:
+        return problem
     ensure_builtin_providers()
-    try:
-        cls = get_provider(name)
-    except KeyError:
-        known = [p for p in available_providers() if p and not issubclass(get_provider(p), NoopMemoryProvider)]
-        return f"memory.provider = {name!r} is not a registered provider (available: {', '.join(known)})"
+    cls = get_provider(name)
     if issubclass(cls, NoopMemoryProvider):
         return f"memory.provider is the no-op provider; {RECALL_TURN_ON} to turn it on"
     if provider is not None and name != provider:
