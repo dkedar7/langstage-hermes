@@ -2,6 +2,18 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.25] - 2026-12-22
+
+### Fixed
+- **`doctor` and `verify` fail when `memory.provider` isn't a registered provider
+  (#263).** A typo (`markdwon`), the wrong case (`Markdown`) or a provider that isn't
+  shipped makes the agent fall back to the no-op provider, so it never gets
+  `memory_recall` and never recalls your notes. `doctor` still reported ready and
+  `verify` passed. Both now fail with the line `tools` already prints, for example
+  `memory.provider = 'markdwon' is not a registered provider (available: markdown)`
+  (`doctor` exit 1 and `ok: false`; `verify` stops before building the agent, and
+  `verify --json` skips the live call). An unset provider, the default, still passes.
+
 ## [0.5.24] - 2026-12-18
 
 ### Fixed

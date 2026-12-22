@@ -338,6 +338,23 @@ def _required_key_detail(model_for_run: str, *, qualifier: str = "") -> str | No
     return None
 
 
+_MEMORY_PROVIDER_FIX = (
+    "fix the name in [memory] provider (or LANGSTAGE_HERMES_MEMORY_PROVIDER), or leave it empty "
+    "to turn the notes provider off; `langstage-hermes tools --toolset memory` shows what the agent gets"
+)
+
+
+def _memory_provider_check(cfg: Any) -> tuple[bool, str] | None:
+    """``(ok, detail)`` for ``memory.provider``, or ``None`` when it isn't set (gh #263)."""
+    name = getattr(cfg, "memory_provider", "") or ""
+    if not name:
+        return None
+    from langstage_hermes.tools.toolsets import memory_provider_problem
+
+    problem = memory_provider_problem(cfg)
+    return (False, problem) if problem else (True, f"{name} (registered)")
+
+
 def _aux_model_to_check(model_aux: str | None, model_for_run: str) -> str | None:
     """The aux model id when it needs its own key check: set and not the main model."""
     aux = (model_aux or "").strip()
@@ -3596,6 +3613,9 @@ def _verify_json(*, model_id: str | None, keep_workspace: bool) -> NoReturn:
         aux_detail = _required_key_detail(aux_model, qualifier="aux ")
         _add("model_key_aux", aux_detail is None, aux_detail or "required aux key present")
         key_ok = key_ok and (aux_detail is None)
+    memory_check = _memory_provider_check(cfg)
+    if memory_check is not None:  # gh #263
+        _add("memory_provider", *memory_check)
 
     offline_ok = all(c["ok"] for c in checks)
 
@@ -3814,6 +3834,16 @@ def verify(model_id: str | None, keep_workspace: bool, as_json: bool) -> None:
         # Name it the AUX model so a user with a working openai:* main model isn't
         # misled into thinking their main model is the anthropic one at fault (gh #103).
         _preflight_model_key(aux_model, qualifier="aux ")
+
+    # ── (3b) memory.provider names a registered provider (gh #263) ───────
+    memory_check = _memory_provider_check(cfg)
+    if memory_check is not None:
+        ok, detail = memory_check
+        if not ok:
+            click.echo(click.style(f"  ✗ {detail}", fg="red"))
+            click.echo(click.style(f"    {_MEMORY_PROVIDER_FIX}", fg="bright_black"))
+            sys.exit(EXIT_FAIL)
+        click.echo(click.style(f"  ✓ memory.provider: {detail}", fg="green"))
 
     # ── (4) build the agent in an isolated workspace ─────────────────────
     # The workspace is a throwaway temp dir; wrap everything that follows in a
@@ -4119,6 +4149,7 @@ def doctor(as_json: bool) -> None:
         model_for_run = _cfg.model_default
         aux_model = (_cfg.model_aux or "").strip()
     except Exception:
+        _cfg = None
         model_for_run = ""
         aux_model = ""
     key_missing, main_checks = _doctor_report_model_key(model_for_run, label="model", as_json=as_json)
@@ -4209,6 +4240,18 @@ def doctor(as_json: bool) -> None:
         _emit(f"  note: {stray_detail}")
         checks.append({"name": "stray_tilde_home", "ok": True, "detail": stray_detail})
 
+    # gh #263: an unregistered memory.provider (a typo, the wrong case) falls back to
+    # the no-op provider at build time, so the agent never recalls the notes. A set
+    # but unusable provider is a readiness failure; unset (the default) is fine.
+    memory_problem = _memory_provider_check(_cfg)
+    if memory_problem is not None:
+        ok, detail = memory_problem
+        _emit(f"  memory.provider: {detail}")
+        if not ok:
+            _emit(f"    FAIL ({_MEMORY_PROVIDER_FIX})")
+        checks.append({"name": "memory_provider", "ok": ok, "detail": detail})
+    memory_bad = memory_problem is not None and not memory_problem[0]
+
     cron_dir = home / "cron"
     cron_detail = "exists" if cron_dir.exists() else "absent (created on first use)"
     _emit(f"  cron dir: {'exists' if cron_dir.exists() else 'absent (will be created on first use)'}")
@@ -4226,7 +4269,7 @@ def doctor(as_json: bool) -> None:
     # path. We defer the exit to here (rather than bailing mid-report) so the full
     # diagnostic still prints — doctor's value over verify is the complete picture —
     # while the exit code matches verify. (gh #41 for the package; gh #104 for the key.)
-    ready = not (provider_pkg_missing or key_missing)
+    ready = not (provider_pkg_missing or key_missing or memory_bad)
     if as_json:
         # `ok` mirrors the EXIT CODE (readiness), not "every check passed": doctor
         # only gates its exit on the required key + provider package (an old Python
