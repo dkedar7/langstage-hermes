@@ -286,7 +286,7 @@ def hermes_middleware(
 
         out.append(TodoListMiddleware())
         built.append("todo")
-    if "compression" in wanted:
+    if "compression" in wanted and cfg.compression_enabled:  # `compression.enabled = false` wins (gh #269)
         from langstage_hermes.compression import HermesCompressionMiddleware
 
         out.append(
@@ -298,6 +298,7 @@ def hermes_middleware(
                 protect_last_n=cfg.compression_protect_last_n,
                 summary_target_ratio=cfg.compression_target_ratio,
                 abort_on_summary_failure=cfg.compression_abort_on_summary_failure,
+                context_length=_agent.compression_context_length(cfg),
             )
         )
         built.append("compression")

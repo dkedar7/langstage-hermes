@@ -236,11 +236,11 @@ class _ReviewGraph:
     def __init__(self) -> None:
         self.tool = _tool()
 
-    def invoke(self, _input: Any) -> dict[str, Any]:
+    def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
         _call(self.tool, action="add", target="user", entry=CONCISE)
         return {"messages": []}
 
-    async def ainvoke(self, input: Any) -> dict[str, Any]:
+    async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
         return self.invoke(input)
 
 

@@ -2,6 +2,40 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.26] - 2026-12-24
+
+### Fixed
+- **Auto-compression replaces the history instead of adding to it (#267).** Past the
+  threshold, the summary was appended after your question as a second system message
+  and nothing was removed. The context kept growing, compression ran (and paid for an
+  aux-model call) on every later model call, and on the default Anthropic model every
+  turn from then on failed with "multiple non-consecutive system messages". The middle
+  of the history is now replaced by one summary, your message stays last, the next turn
+  doesn't compress again, and the summary is a user-role message that every provider
+  accepts. A tool call is never split from its results at the cut.
+- **`/compress` in `chat` compresses the conversation (#268).** It read a list nothing
+  filled, so it always said "nothing to compress — no messages yet". It now reads and
+  replaces the session's history in the agent, so the next turn sends the compressed
+  context.
+- **The reflection review's own text is no longer printed as part of the reply
+  (#270).** Every ~10 turns, the review's "Nothing to save." was streamed onto the end
+  of the answer, in `chat`, `langstage-cli` and other hosts; the compression summary
+  leaked the same way. Both now run out of the reply stream. The review's
+  `◆ skill created` / `◆ user memory added` callouts still show.
+- **Documented settings do what they say, or are gone (#269).** `compression.enabled =
+  false` now turns compression off, `model.max_tokens` caps the main model's reply
+  (passed to the model; the aux model keeps its default), and `model.context_length`
+  sets the window `compression.threshold` is a fraction of (default 200 000).
+  Nine settings nothing ever read were removed from SPEC §2 and `--show-config`:
+  `agent.api_max_retries`, `agent.delegation_max_iterations`,
+  `agent.task_completion_guidance`, `agent.environment_probe`,
+  `agent.tool_use_enforcement`, `[delegation] max_concurrent_children`,
+  `max_spawn_depth` and `max_iterations`, and `curator.prune_builtins`. A config file
+  that still sets one gets `note: config key '...' has no effect in langstage-hermes
+  (ignored).` A test now fails if a setting has no reader.
+- `doctor` prints `memory.provider: 'markdwon' is not a registered provider ...`
+  instead of repeating the key (`memory.provider: memory.provider = ...`).
+
 ## [0.5.25] - 2026-12-22
 
 ### Fixed

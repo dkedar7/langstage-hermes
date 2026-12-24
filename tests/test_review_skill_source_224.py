@@ -89,13 +89,13 @@ class _ReviewGraph:
         self.name = name
         self.before_write = before_write
 
-    def invoke(self, _input: Any) -> dict[str, Any]:
+    def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
         if self.before_write is not None:
             self.before_write()
         _create(self.library, self.name)
         return {"messages": []}
 
-    async def ainvoke(self, input: Any) -> dict[str, Any]:
+    async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
         return self.invoke(input)
 
 
@@ -122,7 +122,7 @@ def test_a_patch_by_the_review_is_labelled_review_and_the_original_row_is_left_a
     _create(mws.library, "order-lookup", "chat-1")
 
     class _Patcher:
-        def invoke(self, _input: Any) -> dict[str, Any]:
+        def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
             _manage(mws.library, "patch", "order-lookup", old_str="Report the status.", new_str="Report the status and ETA.")
             return {"messages": []}
 
@@ -151,7 +151,7 @@ def test_the_agent_stays_agent_after_a_review_in_the_same_process(mws: Any) -> N
 
 def test_a_review_that_raises_does_not_leave_the_label_behind(mws: Any) -> None:
     class _Boom:
-        def invoke(self, _input: Any) -> dict[str, Any]:
+        def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
             raise RuntimeError("review model is down")
 
     try:
@@ -240,7 +240,7 @@ def test_a_stand_in_library_without_the_scope_still_gets_its_review(home: Path) 
     ran = []
 
     class _Graph:
-        def invoke(self, _input: Any) -> dict[str, Any]:
+        def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
             ran.append(True)
             return {"messages": []}
 
@@ -254,7 +254,7 @@ def test_curator_changes_keep_the_label_they_had(mws: Any) -> None:
     import time
 
     class _CuratorGraph:
-        def invoke(self, _input: Any) -> dict[str, Any]:
+        def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
             _create(mws.library, "curated-skill")
             return {"messages": [AIMessage("consolidated")]}
 
@@ -394,7 +394,7 @@ def test_rollback_and_diff_work_on_a_review_row(mws: Any, home: Path) -> None:
     _create(mws.library, "order-lookup", "chat-1")
 
     class _Patcher:
-        def invoke(self, _input: Any) -> dict[str, Any]:
+        def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
             _manage(mws.library, "patch", "order-lookup", old_str="Report the status.", new_str="Guess the status.")
             return {"messages": []}
 

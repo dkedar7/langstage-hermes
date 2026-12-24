@@ -81,17 +81,12 @@ These workarounds dominate the build budget. **Items D1, D3, D5 are individually
 [model]
 default = "anthropic:claude-sonnet-4-6"
 provider = "auto"
-# context_length = 200000
-# max_tokens = 8192
+# context_length = 200000       # the window compression.threshold is a fraction of
+# max_tokens = 8192             # caps the main model's reply (passed to the model)
 aux_model = "anthropic:claude-haiku-4-5-20251001"  # for summarization (Hermes auxiliary_client)
 
 [agent]
-api_max_retries = 3
 max_iterations = 90              # IterationBudgetMiddleware
-delegation_max_iterations = 50
-task_completion_guidance = true
-environment_probe = true
-tool_use_enforcement = "auto"
 disabled_toolsets = []
 
 [memory]
@@ -117,18 +112,12 @@ protect_first_n = 3
 protect_last_n = 20
 abort_on_summary_failure = false
 
-[delegation]
-max_concurrent_children = 4
-max_spawn_depth = 3
-max_iterations = 50
-
 [curator]
 enabled = true
 interval_hours = 168             # weekly
 min_idle_hours = 2
 stale_after_days = 30
 archive_after_days = 90
-prune_builtins = true
 
 [cron]
 tick_seconds = 60
@@ -137,6 +126,8 @@ tick_seconds = 60
 enabled = []
 disabled = []
 ```
+
+Every field above is read by the agent. Hermes' `agent.api_max_retries`, `agent.delegation_max_iterations`, `agent.task_completion_guidance`, `agent.environment_probe`, `agent.tool_use_enforcement`, `[delegation]` and `curator.prune_builtins` were listed here until 0.5.26 but nothing ever read them, so they were removed (gh #269); a file that still sets one gets a note that it has no effect. To limit retries, pass your own model (`create_hermes_agent(model=...)`).
 
 **Acceptance**: `deepagent-hermes --show-config` prints every field with its source (defaults < TOML < env < CLI) per the parser's existing `HostConfig.describe()` printer.
 
@@ -244,7 +235,7 @@ Order is significant. Wrap-style middleware (outer→inner): `IterationBudget`, 
 
 **Reproduction**: `HermesCompressionMiddleware` — own implementation, NOT `SummarizationMiddleware`. Reasons: (a) need `protect_first_n` (deepagents only has `messages_to_keep`); (b) need tool-call/tool-result pruning (truncate `arguments` head-200 chars, dedupe identical results, summarize tool outputs); (c) need the 13-section template verbatim; (d) need the auxiliary-client routing.
 
-Implementation: `before_model` hook checks `_estimate_tokens(state.messages) > threshold_tokens`; if yes, run the 5-step pipeline; replace middle messages with a single `SystemMessage` containing the summary prefixed with `SUMMARY_PREFIX`.
+Implementation: `before_model` hook checks `_estimate_tokens(state.messages) > threshold_tokens`; if yes, run the 5-step pipeline; replace middle messages with a single `HumanMessage` containing the summary prefixed with `SUMMARY_PREFIX` (not a `SystemMessage`: Anthropic refuses a system message anywhere but first), and write the result back as a replacement of the whole list (`RemoveMessage(REMOVE_ALL_MESSAGES)` first), since `add_messages` would otherwise append it (gh #267). Head and tail never split a tool call from its results. `compression.enabled = false` leaves the middleware out; `model.context_length` (default 200 000) sets the window the threshold is a fraction of (gh #269).
 
 **Acceptance**: a synthetic conversation of 1000 dummy tool calls + 50 user messages compresses to ≤20% of original tokens; first 3 and last 20 messages preserved verbatim; summary contains all 13 section headers.
 

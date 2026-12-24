@@ -46,6 +46,7 @@ from langchain.agents.middleware.types import AgentMiddleware, AgentState
 from langchain_core.messages import HumanMessage
 from langgraph.runtime import Runtime
 
+from langstage_hermes.compression import QUIET_CONFIG
 from langstage_hermes.reflection import load_prompt
 from langstage_hermes.skills.library import is_pinned
 
@@ -479,7 +480,7 @@ class CuratorMiddleware(AgentMiddleware):
         if self._curator_graph is not None:
             try:
                 sub_state = {"messages": [HumanMessage(content=load_prompt("curator_review.md"))]}
-                result = self._curator_graph.invoke(sub_state)
+                result = self._curator_graph.invoke(sub_state, config=QUIET_CONFIG)  # not the reply (gh #270)
                 # Extract the LLM final message text for the report.
                 msgs = result.get("messages") if isinstance(result, dict) else None
                 if msgs:

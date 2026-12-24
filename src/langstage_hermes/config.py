@@ -3,7 +3,7 @@
 Extends ``langstage_core.host.HostConfig`` so we inherit the cross-host
 ``DEEPAGENT_AGENT_SPEC`` / workspace / port / debug / title plumbing, and adds
 every Hermes-specific knob enumerated in SPEC §2 (model / agent / memory /
-skills / compression / delegation / curator / cron / plugins).
+skills / compression / curator / cron / plugins).
 
 Resolution chain (lowest to highest precedence):
 
@@ -339,6 +339,24 @@ def _suggest_recognized_key(unknown_dotted: str, recognized: set[str]) -> str | 
     return None
 
 
+# Keys SPEC §2 used to list that nothing ever read. They were removed in 0.5.26
+# rather than left on `--show-config` looking like they work (gh #269); a file
+# that still sets one is told so plainly instead of getting a "did you mean".
+RETIRED_TOML_KEYS: frozenset[str] = frozenset(
+    {
+        "agent.api_max_retries",
+        "agent.delegation_max_iterations",
+        "agent.task_completion_guidance",
+        "agent.environment_probe",
+        "agent.tool_use_enforcement",
+        "delegation.max_concurrent_children",
+        "delegation.max_spawn_depth",
+        "delegation.max_iterations",
+        "curator.prune_builtins",
+    }
+)
+
+
 def _format_unknown_key_note(path: Path, dotted: str, suggestion: str | None) -> str:
     """One ASCII-only ``note:`` line naming the dropped key (+ optional hint)."""
     if "." in dotted:
@@ -346,6 +364,8 @@ def _format_unknown_key_note(path: Path, dotted: str, suggestion: str | None) ->
         shown = f"[{section}] {leaf}"
     else:
         shown = dotted
+    if dotted in RETIRED_TOML_KEYS:
+        return f"note: config key '{shown}' in {path.name} has no effect in langstage-hermes (ignored)."
     note = f"note: unknown config key '{shown}' in {path.name} (ignored)."
     if suggestion:
         note += f" Did you mean '{suggestion}'?"
@@ -372,7 +392,8 @@ def hermes_unknown_toml_keys(
         if not isinstance(data, dict):  # pragma: no cover - defensive
             continue
         for dotted in _iter_unknown_leaf_keys(data, recognized, containers):
-            out.append((path, dotted, _suggest_recognized_key(dotted, recognized)))
+            hint = None if dotted in RETIRED_TOML_KEYS else _suggest_recognized_key(dotted, recognized)
+            out.append((path, dotted, hint))
     return out
 
 
@@ -468,12 +489,7 @@ class HermesConfig(HostConfig):
     model_aux: str = "anthropic:claude-haiku-4-5-20251001"
 
     # ── [agent] ──
-    agent_api_max_retries: int = 3
     agent_max_iterations: int = 90
-    agent_delegation_max_iterations: int = 50
-    agent_task_completion_guidance: bool = True
-    agent_environment_probe: bool = True
-    agent_tool_use_enforcement: str = "auto"
     agent_disabled_toolsets: list[str] = field(default_factory=list)
 
     # ── [memory] ──
@@ -498,18 +514,12 @@ class HermesConfig(HostConfig):
     compression_protect_last_n: int = 20
     compression_abort_on_summary_failure: bool = False
 
-    # ── [delegation] ──
-    delegation_max_concurrent_children: int = 4
-    delegation_max_spawn_depth: int = 3
-    delegation_max_iterations: int = 50
-
     # ── [curator] ──
     curator_enabled: bool = True
     curator_interval_hours: int = 168
     curator_min_idle_hours: int = 2
     curator_stale_after_days: int = 30
     curator_archive_after_days: int = 90
-    curator_prune_builtins: bool = True
 
     # ── [cron] ──
     cron_tick_seconds: int = 60
@@ -530,21 +540,7 @@ class HermesConfig(HostConfig):
         "model_max_tokens": ("DEEPAGENT_HERMES_MODEL_MAX_TOKENS", int),
         "model_aux": ("DEEPAGENT_HERMES_MODEL_AUX", str),
         # [agent]
-        "agent_api_max_retries": ("DEEPAGENT_HERMES_AGENT_API_MAX_RETRIES", int),
         "agent_max_iterations": ("DEEPAGENT_HERMES_AGENT_MAX_ITERATIONS", int),
-        "agent_delegation_max_iterations": (
-            "DEEPAGENT_HERMES_AGENT_DELEGATION_MAX_ITERATIONS",
-            int,
-        ),
-        "agent_task_completion_guidance": (
-            "DEEPAGENT_HERMES_AGENT_TASK_COMPLETION_GUIDANCE",
-            _env_bool_strict,
-        ),
-        "agent_environment_probe": ("DEEPAGENT_HERMES_AGENT_ENVIRONMENT_PROBE", _env_bool_strict),
-        "agent_tool_use_enforcement": (
-            "DEEPAGENT_HERMES_AGENT_TOOL_USE_ENFORCEMENT",
-            str,
-        ),
         "agent_disabled_toolsets": (
             "DEEPAGENT_HERMES_AGENT_DISABLED_TOOLSETS",
             _env_list_csv,
@@ -585,19 +581,6 @@ class HermesConfig(HostConfig):
             "DEEPAGENT_HERMES_COMPRESSION_ABORT_ON_SUMMARY_FAILURE",
             _env_bool_strict,
         ),
-        # [delegation]
-        "delegation_max_concurrent_children": (
-            "DEEPAGENT_HERMES_DELEGATION_MAX_CONCURRENT_CHILDREN",
-            int,
-        ),
-        "delegation_max_spawn_depth": (
-            "DEEPAGENT_HERMES_DELEGATION_MAX_SPAWN_DEPTH",
-            int,
-        ),
-        "delegation_max_iterations": (
-            "DEEPAGENT_HERMES_DELEGATION_MAX_ITERATIONS",
-            int,
-        ),
         # [curator]
         "curator_enabled": ("DEEPAGENT_HERMES_CURATOR_ENABLED", _env_bool_strict),
         "curator_interval_hours": ("DEEPAGENT_HERMES_CURATOR_INTERVAL_HOURS", int),
@@ -606,10 +589,6 @@ class HermesConfig(HostConfig):
         "curator_archive_after_days": (
             "DEEPAGENT_HERMES_CURATOR_ARCHIVE_AFTER_DAYS",
             int,
-        ),
-        "curator_prune_builtins": (
-            "DEEPAGENT_HERMES_CURATOR_PRUNE_BUILTINS",
-            _env_bool_strict,
         ),
         # [cron]
         "cron_tick_seconds": ("DEEPAGENT_HERMES_CRON_TICK_SECONDS", int),
@@ -628,12 +607,7 @@ class HermesConfig(HostConfig):
         "model_max_tokens": "model.max_tokens",
         "model_aux": "model.aux_model",
         # [agent]
-        "agent_api_max_retries": "agent.api_max_retries",
         "agent_max_iterations": "agent.max_iterations",
-        "agent_delegation_max_iterations": "agent.delegation_max_iterations",
-        "agent_task_completion_guidance": "agent.task_completion_guidance",
-        "agent_environment_probe": "agent.environment_probe",
-        "agent_tool_use_enforcement": "agent.tool_use_enforcement",
         "agent_disabled_toolsets": "agent.disabled_toolsets",
         # [memory]
         "memory_enabled": "memory.memory_enabled",
@@ -654,17 +628,12 @@ class HermesConfig(HostConfig):
         "compression_protect_first_n": "compression.protect_first_n",
         "compression_protect_last_n": "compression.protect_last_n",
         "compression_abort_on_summary_failure": "compression.abort_on_summary_failure",
-        # [delegation]
-        "delegation_max_concurrent_children": "delegation.max_concurrent_children",
-        "delegation_max_spawn_depth": "delegation.max_spawn_depth",
-        "delegation_max_iterations": "delegation.max_iterations",
         # [curator]
         "curator_enabled": "curator.enabled",
         "curator_interval_hours": "curator.interval_hours",
         "curator_min_idle_hours": "curator.min_idle_hours",
         "curator_stale_after_days": "curator.stale_after_days",
         "curator_archive_after_days": "curator.archive_after_days",
-        "curator_prune_builtins": "curator.prune_builtins",
         # [cron]
         "cron_tick_seconds": "cron.tick_seconds",
         "cron_agent_tool": "cron.agent_tool",

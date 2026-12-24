@@ -42,6 +42,8 @@ from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.runtime import Runtime
 from langgraph.types import Command
 
+from langstage_hermes.compression import QUIET_CONFIG
+
 
 def _take_last(_existing: Any, new: Any) -> Any:
     """Last-write-wins reducer for fields that may be updated by parallel
@@ -467,7 +469,9 @@ class ReflectionMiddleware(AgentMiddleware):
             return reset
         try:
             with self._review_session(state):
-                self._review_graph.invoke(self._review_input(state, kind))
+                # QUIET_CONFIG: the review's own text ("Nothing to save.") isn't the
+                # agent's reply, so it stays out of the user's stream (gh #270).
+                self._review_graph.invoke(self._review_input(state, kind), config=QUIET_CONFIG)
         except Exception as exc:
             logger.warning("Reflection: review subagent failed: %s", exc)
         return reset
@@ -585,9 +589,9 @@ class ReflectionMiddleware(AgentMiddleware):
             ainvoke = getattr(self._review_graph, "ainvoke", None)
             with self._review_session(state):
                 if callable(ainvoke):
-                    await ainvoke(self._review_input(state, kind))
+                    await ainvoke(self._review_input(state, kind), config=QUIET_CONFIG)
                 else:
-                    self._review_graph.invoke(self._review_input(state, kind))
+                    self._review_graph.invoke(self._review_input(state, kind), config=QUIET_CONFIG)
         except Exception as exc:
             logger.warning("Reflection: review subagent failed: %s", exc)
         return reset

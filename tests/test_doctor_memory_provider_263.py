@@ -52,6 +52,7 @@ def test_doctor_fails_on_an_unregistered_provider(monkeypatch, tmp_path, name):
     r = CliRunner().invoke(cli, ["doctor"])
     assert r.exit_code == 1, r.output
     assert f"memory.provider = {name!r} is not a registered provider (available: markdown)" in r.output
+    assert "memory.provider: memory.provider" not in r.output  # not prefixed twice
     assert "FAIL" in r.output
 
 

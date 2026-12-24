@@ -38,12 +38,7 @@ def test_defaults_match_spec_model(monkeypatch):
 def test_defaults_match_spec_agent(monkeypatch):
     _strip_env(monkeypatch)
     cfg = HermesConfig.resolve(use_toml=False)
-    assert cfg.agent_api_max_retries == 3
     assert cfg.agent_max_iterations == 90
-    assert cfg.agent_delegation_max_iterations == 50
-    assert cfg.agent_task_completion_guidance is True
-    assert cfg.agent_environment_probe is True
-    assert cfg.agent_tool_use_enforcement == "auto"
     assert cfg.agent_disabled_toolsets == []
 
 
@@ -78,14 +73,6 @@ def test_defaults_match_spec_compression(monkeypatch):
     assert cfg.compression_abort_on_summary_failure is False
 
 
-def test_defaults_match_spec_delegation(monkeypatch):
-    _strip_env(monkeypatch)
-    cfg = HermesConfig.resolve(use_toml=False)
-    assert cfg.delegation_max_concurrent_children == 4
-    assert cfg.delegation_max_spawn_depth == 3
-    assert cfg.delegation_max_iterations == 50
-
-
 def test_defaults_match_spec_curator(monkeypatch):
     _strip_env(monkeypatch)
     cfg = HermesConfig.resolve(use_toml=False)
@@ -94,7 +81,6 @@ def test_defaults_match_spec_curator(monkeypatch):
     assert cfg.curator_min_idle_hours == 2
     assert cfg.curator_stale_after_days == 30
     assert cfg.curator_archive_after_days == 90
-    assert cfg.curator_prune_builtins is True
 
 
 def test_defaults_match_spec_cron_and_plugins(monkeypatch):
@@ -436,7 +422,6 @@ def test_describe_outputs_source_of_each_field(monkeypatch):
         "memory_nudge_interval",
         "skills_creation_nudge_interval",
         "compression_threshold",
-        "delegation_max_iterations",
         "curator_interval_hours",
         "cron_tick_seconds",
         "plugins_enabled",
