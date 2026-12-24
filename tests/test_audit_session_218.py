@@ -156,11 +156,11 @@ class _ReviewGraph:
     def __init__(self, library: Any) -> None:
         self.library = library
 
-    def invoke(self, _input: Any) -> dict[str, Any]:
+    def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
         _create(self.library, "reviewed-skill")
         return {"messages": []}
 
-    async def ainvoke(self, input: Any) -> dict[str, Any]:
+    async def ainvoke(self, input: Any, config: Any = None) -> dict[str, Any]:
         return self.invoke(input)
 
 
@@ -186,7 +186,7 @@ class _CuratorGraph:
     def __init__(self, library: Any) -> None:
         self.library = library
 
-    def invoke(self, _input: Any) -> dict[str, Any]:
+    def invoke(self, _input: Any, config: Any = None) -> dict[str, Any]:
         _create(self.library, "curated-skill")
         return {"messages": [AIMessage("consolidated")]}
 

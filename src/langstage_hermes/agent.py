@@ -26,6 +26,7 @@ and assemble the middleware ourselves.
 from __future__ import annotations
 
 import copy
+import functools
 import logging
 import os
 import uuid
@@ -82,8 +83,11 @@ def _alias_openrouter_key(model_id: str) -> None:
         os.environ.setdefault("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
 
 
-def _init_chat_model(model_id: str | None) -> Any:
-    """Wrap ``langchain.chat_models.init_chat_model`` so a ``None`` returns a sentinel default."""
+def _init_chat_model(model_id: str | None, **kwargs: Any) -> Any:
+    """Wrap ``langchain.chat_models.init_chat_model`` so a ``None`` returns a sentinel default.
+
+    ``kwargs`` go to the model's constructor (``max_tokens`` from ``model.max_tokens``).
+    """
     from langchain.chat_models import init_chat_model
 
     if not model_id:
@@ -92,7 +96,17 @@ def _init_chat_model(model_id: str | None) -> Any:
         model_id = "anthropic:claude-sonnet-4-6"
 
     _alias_openrouter_key(model_id)
-    return init_chat_model(model_id)
+    return init_chat_model(model_id, **kwargs)
+
+
+def main_model_kwargs(cfg: HermesConfig) -> dict[str, Any]:
+    """Constructor kwargs for the main model from config: ``model.max_tokens`` when set (gh #269)."""
+    return {"max_tokens": cfg.model_max_tokens} if cfg.model_max_tokens else {}
+
+
+def compression_context_length(cfg: HermesConfig) -> int:
+    """The window ``compression.threshold`` is a fraction of: ``model.context_length``, else 200k (gh #269)."""
+    return cfg.model_context_length or 200_000
 
 
 # ── shared construction (create_hermes_agent + hermes_middleware) ─────────
@@ -274,7 +288,8 @@ def create_hermes_agent(
     # whose config doesn't fit the `provider:name` string format works
     # without forcing the user to wrap it. Default behaviour (None,None)
     # is unchanged — string-driven init via cfg.model_default / model_aux.
-    main_model = model if model is not None else _init_chat_model(cfg.model_default)
+    init_main = functools.partial(_init_chat_model, **main_model_kwargs(cfg))
+    main_model = model if model is not None else init_main(cfg.model_default)
     if aux_model is not None:
         pass  # caller supplied it explicitly
     elif model is not None:
@@ -415,18 +430,26 @@ def create_hermes_agent(
             else []
         ),
         # Compression near the end so it sees the fully-assembled prompt + state.
-        HermesCompressionMiddleware(
-            model=main_model,
-            aux_model=aux_model,
-            threshold_percent=cfg.compression_threshold,
-            protect_first_n=cfg.compression_protect_first_n,
-            protect_last_n=cfg.compression_protect_last_n,
-            summary_target_ratio=cfg.compression_target_ratio,
-            abort_on_summary_failure=cfg.compression_abort_on_summary_failure,
+        # `compression.enabled = false` leaves it out (gh #269).
+        *(
+            [
+                HermesCompressionMiddleware(
+                    model=main_model,
+                    aux_model=aux_model,
+                    threshold_percent=cfg.compression_threshold,
+                    protect_first_n=cfg.compression_protect_first_n,
+                    protect_last_n=cfg.compression_protect_last_n,
+                    summary_target_ratio=cfg.compression_target_ratio,
+                    abort_on_summary_failure=cfg.compression_abort_on_summary_failure,
+                    context_length=compression_context_length(cfg),
+                )
+            ]
+            if cfg.compression_enabled
+            else []
         ),
         # `/model` in chat: swap the main model for the rest of the session (gh #193).
         # Outside the caching middleware so cache headers match the model that runs.
-        ModelOverrideMiddleware(None if model is not None else cfg.model_default, _init_chat_model),
+        ModelOverrideMiddleware(None if model is not None else cfg.model_default, init_main),
         # Caching wraps the actual model call — must be near the inner edge.
         AnthropicCachingS3Middleware(ttl="5m"),
         # PatchToolCalls fixes orphaned tool_call ids after interrupted runs.

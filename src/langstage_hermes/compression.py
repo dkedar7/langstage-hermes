@@ -22,7 +22,12 @@ Five-step algorithm (mirrors Hermes ``context_compressor.py``):
   4. Summarize the middle (everything left over) via ``aux_model.invoke(...)``
      with the prompt at ``prompts/compression_summary.md``. Cap output at
      ``min(context_length * 0.05, max_summary_tokens_ceiling)``.
-  5. Splice: ``head + [SystemMessage(SUMMARY_PREFIX + summary)] + tail``.
+  5. Splice: ``head + [HumanMessage(SUMMARY_PREFIX + summary)] + tail``, written
+     back as a *replacement* of the whole list (gh #267).
+
+The summary is a ``HumanMessage``, not a ``SystemMessage``: Anthropic refuses a
+system message anywhere but first. Head and tail never split a tool call from
+its results, so no tool result is left without the call that asked for it.
 
 Token estimator is ``len(content)//4`` (char-count heuristic) — accurate
 enough for a threshold check; we do not depend on ``tiktoken`` here.
@@ -42,9 +47,11 @@ from langchain_core.messages import (
     AIMessage,
     AnyMessage,
     HumanMessage,
+    RemoveMessage,
     SystemMessage,
     ToolMessage,
 )
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from langstage_hermes.prompts import load_prompt
 
@@ -66,6 +73,13 @@ SUMMARY_PREFIX = (
 deliberately shorter than the verbatim Hermes copy — the full template body
 lives in ``prompts/compression_summary.md`` and is what we pass to the
 aux_model as a SystemMessage at summarisation time."""
+
+QUIET_CONFIG: dict[str, Any] = {"metadata": {"emit-messages": False}}
+"""Run config for a model call made *inside* a turn whose text isn't the reply.
+
+``ag_ui_langgraph`` skips text events for runs tagged ``emit-messages: False``,
+so a summary or a reflection review no longer streams into the user's answer
+(gh #270). Tool calls still stream, so the review's callouts still show."""
 
 _CHARS_PER_TOKEN = 4
 _LOW_YIELD_THRESHOLD = 0.10
@@ -235,13 +249,15 @@ class HermesCompressionMiddleware(AgentMiddleware):
         # Step 1: tool-result pruning + arg truncation
         pruned = self._prune_old_tool_results(messages)
 
-        # Step 2 + 3: head + tail protection
-        head = pruned[: self.protect_first_n]
-        tail = self._select_tail(pruned[self.protect_first_n :])
+        # Step 2 + 3: head + tail protection, never splitting a tool call from its results
+        head_end = _extend_past_tool_results(pruned, min(self.protect_first_n, len(pruned)))
+        tail = self._select_tail(pruned[head_end:])
+        middle_end = _back_to_tool_call(pruned, len(pruned) - len(tail), floor=head_end)
+        head = pruned[:head_end]
+        tail = pruned[middle_end:]
 
         # Middle = everything between head and the tail we just picked
-        middle_end = len(pruned) - len(tail)
-        middle = pruned[self.protect_first_n : middle_end]
+        middle = pruned[head_end:middle_end]
         if not middle:
             # Nothing to summarise — head + tail already covers the whole list.
             return pruned
@@ -255,7 +271,9 @@ class HermesCompressionMiddleware(AgentMiddleware):
             summary = self._fallback_summary(middle, exc=exc)
             logger.warning("compression: aux_model summary failed (%s) — using fallback", exc)
 
-        summary_msg = SystemMessage(content=SUMMARY_PREFIX + summary)
+        # A HumanMessage: a SystemMessage here is a second, non-leading system
+        # message, which Anthropic refuses (gh #267).
+        summary_msg = HumanMessage(content=SUMMARY_PREFIX + summary)
         new_messages = [*head, summary_msg, *tail]
 
         # Anti-thrash bookkeeping — yield ratio = (old - new) / old
@@ -411,7 +429,8 @@ class HermesCompressionMiddleware(AgentMiddleware):
         )
         system = SystemMessage(content=template)
         human = HumanMessage(content=payload)
-        response = self.aux_model.invoke([system, human])
+        # Hidden from the user's stream: the summary is not the agent's reply (gh #270).
+        response = self.aux_model.invoke([system, human], config=QUIET_CONFIG)
         text = getattr(response, "content", response)
         if isinstance(text, list):
             text = "\n".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in text)
@@ -443,7 +462,31 @@ class HermesCompressionMiddleware(AgentMiddleware):
         new_messages = self.compress(messages, state=state)
         if new_messages is messages:
             return None
-        return {"messages": new_messages}
+        return {"messages": replace_messages(new_messages)}
+
+
+def replace_messages(messages: list[AnyMessage]) -> list[AnyMessage]:
+    """A ``messages`` update that *replaces* the list rather than merging into it.
+
+    The ``messages`` state key uses ``add_messages``, which merges by id and
+    appends, so returning a shorter list removed nothing (gh #267). Clearing first
+    makes the update the new list.
+    """
+    return [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages]
+
+
+def _extend_past_tool_results(messages: list[AnyMessage], end: int) -> int:
+    """Move a head boundary past the tool results that answer the head's last call."""
+    while 0 < end < len(messages) and isinstance(messages[end], ToolMessage):
+        end += 1
+    return end
+
+
+def _back_to_tool_call(messages: list[AnyMessage], start: int, *, floor: int) -> int:
+    """Move a tail boundary back so the tail doesn't open on an orphaned tool result."""
+    while start > floor and start < len(messages) and isinstance(messages[start], ToolMessage):
+        start -= 1
+    return start
 
 
 def _message_to_dict(msg: AnyMessage) -> dict[str, Any]:
@@ -464,6 +507,8 @@ def _message_to_dict(msg: AnyMessage) -> dict[str, Any]:
 
 
 __all__ = [
+    "QUIET_CONFIG",
     "SUMMARY_PREFIX",
     "HermesCompressionMiddleware",
+    "replace_messages",
 ]

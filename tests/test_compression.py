@@ -4,7 +4,7 @@ Verifies (SPEC §7):
 
 * Below threshold -> no-op.
 * Above threshold -> head verbatim, tail verbatim, middle collapsed to a
-  single SystemMessage summary.
+  single summary message (a HumanMessage since gh #267).
 * Summary prefix appears on the replacement message.
 * Anti-thrash skips subsequent compressions after two low-yield passes.
 * ``aux_model`` is the one invoked for summarisation (not main model).
@@ -15,7 +15,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 from langstage_hermes.compression import (
     SUMMARY_PREFIX,
@@ -90,8 +90,8 @@ def test_compression_protects_head_and_tail_replaces_middle():
     for i in range(3):
         assert new[i] is msgs[i]
 
-    # The 4th element is the inserted SystemMessage summary.
-    assert isinstance(new[3], SystemMessage)
+    # The 4th element is the inserted summary (a HumanMessage since gh #267).
+    assert isinstance(new[3], HumanMessage) and new[3].content.startswith(SUMMARY_PREFIX)
     assert new[3].content.startswith(SUMMARY_PREFIX)
     assert "SUMMARY_OF_MIDDLE_TURNS" in new[3].content
 
@@ -137,7 +137,7 @@ def test_summary_failure_uses_deterministic_fallback():
     msgs = _bulky_messages(200, body_chars=400)
     new = mw.compress(list(msgs))
     # The summary slot still exists, with the fallback text inside.
-    assert isinstance(new[3], SystemMessage)
+    assert isinstance(new[3], HumanMessage) and new[3].content.startswith(SUMMARY_PREFIX)
     assert "[Earlier conversation summarised:" in new[3].content
 
 

@@ -1295,25 +1295,46 @@ def _slash_memory(args: str, state: dict[str, Any]) -> bool:
     return False
 
 
+def _session_thread(state: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """The running agent and the thread config its turns use (``session_id``, else ``"hermes"``)."""
+    agent = state.get("agent")
+    sid = state.get("session_id") or getattr(agent, "langstage_hermes_session_id", None)
+    return agent, {"configurable": {"thread_id": sid or "hermes"}}
+
+
+def _thread_messages(state: dict[str, Any]) -> list[Any]:
+    """The live conversation, read from the agent's checkpointer (empty when there is none)."""
+    agent, thread = _session_thread(state)
+    if agent is None or not callable(getattr(agent, "get_state", None)):
+        return []
+    try:
+        snapshot = agent.get_state(thread)
+    except Exception:  # no checkpointer (a custom --agent graph): nothing we can read
+        return []
+    return list((getattr(snapshot, "values", None) or {}).get("messages") or [])
+
+
 def _slash_compress(args: str, state: dict[str, Any]) -> bool:
     """Force-run context compression on the current session now.
 
     Compression normally auto-fires once the context crosses the configured
     threshold; `/compress` runs the same pipeline on demand (gh #59). It builds a
     HermesCompressionMiddleware from the resolved config — mirroring how the agent
-    wires it — and compresses the in-REPL message history in place. Falls back to a
-    non-model summary if the summariser can't run (so it works even keyless, unless
-    `abort_on_summary_failure` is set).
+    wires it — and compresses the conversation in the agent's checkpointer, which
+    is where the history lives (gh #268: it used to read a REPL-side list nothing
+    filled, so it always said there was nothing to compress). Falls back to a
+    non-model summary if the summariser can't run (so it works even keyless,
+    unless `abort_on_summary_failure` is set).
     """
-    messages = list(state.get("messages") or [])  # a copy — state["messages"] is mutated below
+    messages = _thread_messages(state)
     if not messages:
         click.echo(click.style("(nothing to compress — no messages yet)", fg="bright_black"))
         return False
     n_before = len(messages)
 
     cfg = state["cfg"]
-    from langstage_hermes.agent import _init_chat_model
-    from langstage_hermes.compression import HermesCompressionMiddleware
+    from langstage_hermes.agent import _init_chat_model, compression_context_length
+    from langstage_hermes.compression import HermesCompressionMiddleware, replace_messages
 
     try:
         main_model = _init_chat_model(cfg.model_default)
@@ -1326,6 +1347,7 @@ def _slash_compress(args: str, state: dict[str, Any]) -> bool:
             protect_last_n=cfg.compression_protect_last_n,
             summary_target_ratio=cfg.compression_target_ratio,
             abort_on_summary_failure=cfg.compression_abort_on_summary_failure,
+            context_length=compression_context_length(cfg),
         )
         before = mw.estimate_tokens(messages)
         # Force the pipeline regardless of the auto threshold — the point of a manual
@@ -1347,7 +1369,13 @@ def _slash_compress(args: str, state: dict[str, Any]) -> bool:
         click.echo(click.style("(already minimal — nothing to gain from compressing)", fg="bright_black"))
         return False
 
-    state["messages"][:] = compressed
+    agent, thread = _session_thread(state)
+    try:
+        # Replace, don't merge: `add_messages` would append the compressed list (gh #267).
+        agent.update_state(thread, {"messages": replace_messages(compressed)})
+    except Exception as e:
+        click.echo(click.style(f"Compression failed: {e}", fg="red"))
+        return False
     click.echo(
         click.style(
             f"Compressed context: ~{before} -> ~{after} tokens ({n_before} -> {len(compressed)} messages)",
@@ -4246,7 +4274,8 @@ def doctor(as_json: bool) -> None:
     memory_problem = _memory_provider_check(_cfg)
     if memory_problem is not None:
         ok, detail = memory_problem
-        _emit(f"  memory.provider: {detail}")
+        # A problem already starts with "memory.provider = ...", so don't prefix it twice.
+        _emit(f"  memory.provider: {detail}" if ok else f"  {detail}")
         if not ok:
             _emit(f"    FAIL ({_MEMORY_PROVIDER_FIX})")
         checks.append({"name": "memory_provider", "ok": ok, "detail": detail})
