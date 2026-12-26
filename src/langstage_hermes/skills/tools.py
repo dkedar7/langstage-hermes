@@ -66,6 +66,7 @@ def skills_list(query: str = "", category: str = "") -> str:
 @tool
 def skill_view(
     name: str,
+    file_path: str = "",
     tool_call_id: Annotated[str, InjectedToolCallId] = "",
 ) -> Command:
     """Load the full SKILL.md body for ``name`` and pin it into session context.
@@ -73,9 +74,10 @@ def skill_view(
     The body is appended to ``state.loaded_skill_bodies[name]`` so the next
     ``wrap_model_call`` injects it into the system prompt (see
     ``SkillLoaderMiddleware``). Returns a ``Command`` so the state update is
-    applied atomically with the tool result.
+    applied atomically with the tool result. The result lists the skill's support
+    files; pass one as ``file_path`` (e.g. ``references/template.md``) to read it.
     """
-    return _skill_view_impl(_default_library(), name=name, tool_call_id=tool_call_id)
+    return _skill_view_impl(_default_library(), name=name, file_path=file_path, tool_call_id=tool_call_id)
 
 
 @tool
@@ -88,6 +90,8 @@ def skill_manage(
     old_str: str = "",
     new_str: str = "",
     frontmatter_data: dict[str, Any] | None = None,
+    file_path: str = "",
+    path: str = "",
     tool_call_id: Annotated[str, InjectedToolCallId] = "",
     state: Annotated[Any, InjectedState] = None,
 ) -> Command:
@@ -98,7 +102,9 @@ def skill_manage(
         optional ``category`` (one directory name, e.g. ``data-science``).
       - ``patch``: in-place edit. Requires ``old_str`` + ``new_str``.
       - ``write_file``: overwrite the SKILL.md whole. Requires ``frontmatter_data``
-        + ``body``.
+        + ``body``. With ``file_path`` (e.g. ``references/checklist.md``), write that
+        support file instead, under ``references/``, ``templates/``, ``scripts/`` or
+        ``assets/``; SKILL.md is left alone.
       - ``delete``: archive (not rm) the skill.
       - ``pin`` / ``unpin``: toggle ``metadata.hermes.pinned``.
 
@@ -115,6 +121,7 @@ def skill_manage(
         old_str=old_str,
         new_str=new_str,
         frontmatter_data=frontmatter_data,
+        file_path=file_path or path,
         tool_call_id=tool_call_id,
         session_id=_state_session_id(state),
     )
@@ -149,14 +156,20 @@ def make_skill_tools(library: SkillLibrary, *, store: Any = None) -> list[BaseTo
     @tool("skill_view")
     def _skill_view(
         name: str,
+        file_path: str = "",
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
     ) -> Command:
         """Load the full SKILL.md body for ``name`` and pin it into session context.
 
+        The result lists the skill's support files (``references/``, ``templates/``,
+        ``scripts/``, ``assets/``).
+
         Args:
             name: The skill name (as reported by ``skills_list``).
+            file_path: A support file to read instead, relative to the skill's
+                directory, e.g. ``references/template.md``.
         """
-        return _skill_view_impl(library, name=name, tool_call_id=tool_call_id, store=store)
+        return _skill_view_impl(library, name=name, file_path=file_path, tool_call_id=tool_call_id, store=store)
 
     @tool("skill_manage")
     def _skill_manage(
@@ -168,12 +181,17 @@ def make_skill_tools(library: SkillLibrary, *, store: Any = None) -> list[BaseTo
         old_str: str = "",
         new_str: str = "",
         frontmatter_data: dict[str, Any] | None = None,
+        file_path: str = "",
+        path: str = "",
         tool_call_id: Annotated[str, InjectedToolCallId] = "",
         state: Annotated[Any, InjectedState] = None,
     ) -> Command:
         """Curate the skill library (create/patch/write_file/delete/pin/unpin).
 
         ``category`` (create only) is one directory name, e.g. ``data-science``.
+        ``write_file`` overwrites SKILL.md (``frontmatter_data`` + ``body``); with
+        ``file_path`` (e.g. ``references/checklist.md``) it writes that support file
+        from ``body`` instead, under references/, templates/, scripts/ or assets/.
         """
         return _skill_manage_impl(
             library,
@@ -185,6 +203,7 @@ def make_skill_tools(library: SkillLibrary, *, store: Any = None) -> list[BaseTo
             old_str=old_str,
             new_str=new_str,
             frontmatter_data=frontmatter_data,
+            file_path=file_path or path,
             tool_call_id=tool_call_id,
             store=store,
             session_id=_state_session_id(state),
@@ -231,13 +250,41 @@ def _record_use(store: Any, name: str) -> None:
     record_skill_use(store, name)
 
 
-def _skill_view_impl(library: SkillLibrary, *, name: str, tool_call_id: str, store: Any = None) -> Command:
-    """Return a Command that loads the named skill body into state."""
+def _skill_view_impl(library: SkillLibrary, *, name: str, tool_call_id: str, store: Any = None, file_path: str = "") -> Command:
+    """Return a Command that loads the named skill body into state.
+
+    With ``file_path``, return that support file's text instead (gh #273).
+    """
     skill = library.get(name)
     if skill is None:
         payload = json.dumps({"success": False, "error": f"skill {name!r} not found"})
         return _command_with_tool_message(payload, tool_call_id=tool_call_id)
     _record_use(store, skill.name)
+
+    if file_path:
+        try:
+            target = _support_path(skill.directory, file_path, writing=False)
+            if not target.is_file():
+                raise ValueError(
+                    f"{file_path!r} is not a file of skill {skill.name!r}; "
+                    f"its support files: {', '.join(_support_files(skill.directory)) or 'none'}"
+                )
+            text = target.read_text(encoding="utf-8", errors="replace")
+        except (ValueError, OSError) as exc:
+            payload = json.dumps({"success": False, "error": str(exc)}, ensure_ascii=False)
+            return _command_with_tool_message(payload, tool_call_id=tool_call_id)
+        truncated = len(text) > _MAX_SUPPORT_CHARS
+        payload = json.dumps(
+            {
+                "success": True,
+                "name": skill.name,
+                "file_path": target.relative_to(skill.directory.resolve()).as_posix(),
+                "content": text[:_MAX_SUPPORT_CHARS],
+                **({"truncated": True} if truncated else {}),
+            },
+            ensure_ascii=False,
+        )
+        return _command_with_tool_message(payload, tool_call_id=tool_call_id)
 
     body = skill.body
     payload = json.dumps(
@@ -248,6 +295,8 @@ def _skill_view_impl(library: SkillLibrary, *, name: str, tool_call_id: str, sto
             "category": skill.category,
             "path": str(skill.path),
             "content": body,
+            # Read one with skill_view(name, file_path=...) (gh #273).
+            "support_files": _support_files(skill.directory),
         },
         ensure_ascii=False,
     )
@@ -274,6 +323,7 @@ def _skill_manage_impl(
     tool_call_id: str,
     store: Any = None,
     session_id: str | None = None,
+    file_path: str = "",
 ) -> Command:
     """Implement the five mutation actions and return a state-resetting Command."""
     # Stash provenance so the audit log records who made the change.
@@ -295,6 +345,7 @@ def _skill_manage_impl(
             frontmatter_data=frontmatter_data,
             tool_call_id=tool_call_id,
             store=store,
+            file_path=file_path,
         )
 
 
@@ -319,9 +370,17 @@ def _skill_manage_mutate(
     frontmatter_data: dict[str, Any] | None,
     tool_call_id: str,
     store: Any = None,
+    file_path: str = "",
 ) -> Command:
     try:
-        if action == "create":
+        if file_path and action != "write_file":
+            # A path is only meaningful for write_file; never let it be dropped and
+            # the call act on SKILL.md instead (gh #273).
+            raise ValueError(f"{action}: 'file_path' is only accepted by write_file")
+        if action == "write_file" and file_path:
+            path = _action_write_support_file(library, name=name, file_path=file_path, body=body)
+            result = {"success": True, "action": action, "name": name, "path": str(path)}
+        elif action == "create":
             path = _action_create(library, name=name, description=description, body=body, category=category)
             result = {"success": True, "action": action, "name": name, "path": str(path)}
         elif action == "patch":
@@ -458,6 +517,67 @@ def _action_write_file(
         search_dir = library._find_search_dir_for(existing.path)
         target_dir = search_dir
     return library.write(name, fm, body, category=category, target_dir=target_dir, audit_action="write_file")
+
+
+#: The support directories of the agentskills.io layout next to SKILL.md.
+_SUPPORT_DIRS = ("references", "templates", "scripts", "assets")
+_MAX_SUPPORT_CHARS = 100_000
+_MAX_LISTED = 100
+
+
+def _support_files(directory: Path) -> list[str]:
+    """The skill's support files, relative to its directory (gh #273)."""
+    out: list[str] = []
+    for sub in _SUPPORT_DIRS:
+        root = directory / sub
+        if not root.is_dir():
+            continue
+        for f in sorted(root.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts:
+                out.append(f.relative_to(directory).as_posix())
+                if len(out) >= _MAX_LISTED:
+                    return out
+    return out
+
+
+def _support_path(directory: Path, file_path: str, *, writing: bool) -> Path:
+    """``file_path`` inside the skill's directory, or ValueError.
+
+    Relative only and never outside the directory. A write must land in one of the
+    support directories, so it can never replace SKILL.md.
+    """
+    rel = Path(file_path.replace("\\", "/"))
+    if rel.is_absolute() or not rel.parts or ".." in rel.parts:
+        raise ValueError(f"file_path {file_path!r} must be relative to the skill's directory, e.g. references/notes.md")
+    base = directory.resolve()
+    target = (base / rel).resolve()
+    if base not in target.parents:
+        raise ValueError(f"file_path {file_path!r} is outside the skill's directory")
+    if writing and target.relative_to(base).parts[0] not in _SUPPORT_DIRS:
+        raise ValueError(
+            f"write_file: 'file_path' must be under {', '.join(d + '/' for d in _SUPPORT_DIRS)} "
+            f"(got {file_path!r}); to change SKILL.md, leave 'file_path' empty"
+        )
+    return target
+
+
+def _action_write_support_file(library: SkillLibrary, *, name: str, file_path: str, body: str) -> Path:
+    """Write one support file of an existing skill (gh #273)."""
+    skill = library.get(name)
+    if skill is None:
+        raise ValueError(f"skill {name!r} not found")
+    if skill.external_dir is not None:
+        raise ExternalSkillError(name, skill.external_dir, verb="write_file")
+    _support_path(skill.directory, file_path, writing=True)  # refuse before any copy
+    if skill.bundled:
+        skill = library.shadow_bundled(name)  # copy-on-write (gh #154)
+    target = _support_path(skill.directory, file_path, writing=True)
+    before = target.read_bytes() if target.exists() else None
+    after = body.encode("utf-8")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(after)
+    library._record_mutation(skill_name=name, action="write_file", skill_path=target, before_content=before, after_content=after)
+    return target
 
 
 def _action_pin(library: SkillLibrary, *, name: str, pinned: bool) -> Path:

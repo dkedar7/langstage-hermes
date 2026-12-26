@@ -11,5 +11,5 @@ When to update the library:
 Preference order for any update:
 1. Patch a currently-loaded skill if it covers the territory.
 2. Patch an existing umbrella found via `skills_list` + `skill_view`.
-3. Add a `references/<topic>.md`, `templates/<file>`, or `scripts/<file>` under an existing umbrella, and add a one-line pointer in `SKILL.md` so the next agent finds it.
+3. Add a `references/<topic>.md`, `templates/<file>`, or `scripts/<file>` under an existing umbrella (`skill_manage(action="write_file", file_path=..., body=...)`), and add a one-line pointer in `SKILL.md` so the next agent finds it. Read a skill's support files with `skill_view(name, file_path=...)`; `skill_view(name)` lists them.
 4. Only as a last resort create a new class-level umbrella — and name it at the **class** level, not after today's specific PR number, error string, or feature codename.

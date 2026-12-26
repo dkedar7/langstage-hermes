@@ -22,7 +22,7 @@ Target shape of the skill library: CLASS-LEVEL skills with a rich `SKILL.md` and
 
 1. **Update a currently-loaded skill.** Check what was loaded via `/skill-name` or `skill_view` in this conversation. If one of them covers the learning, patch it first — it was in play, it is the right place.
 2. **Update an existing umbrella** found via `skills_list` + `skill_view`. Patch it.
-3. **Add a support file** under an existing umbrella via `skill_manage` with `action="write_file"`:
+3. **Add a support file** under an existing umbrella via `skill_manage` with `action="write_file"`, a `file_path` such as `"references/<topic>.md"` and the file text as `body`:
    - `references/<topic>.md` — session-specific detail OR condensed knowledge banks (quoted research, API excerpts, domain notes), written task-focused.
    - `templates/<name>.<ext>` — starter files meant to be copied and modified.
    - `scripts/<name>.<ext>` — statically re-runnable actions (verification scripts, fixture generators, probes).

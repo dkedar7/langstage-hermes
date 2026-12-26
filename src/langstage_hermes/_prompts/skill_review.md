@@ -23,7 +23,7 @@ CLASS-LEVEL skills, each with a rich `SKILL.md` and a `references/` directory fo
    - `references/<topic>.md` — session-specific detail or a condensed knowledge bank (quoted research, API excerpts, provider quirks, reproduction recipes). Task-focused; not a mirror of upstream docs.
    - `templates/<name>.<ext>` — starter files meant to be copied and modified.
    - `scripts/<name>.<ext>` — statically re-runnable actions (verification scripts, fixture generators, probes).
-   Add via `skill_manage` with `action="write_file"` and a path under one of those directories, then add a one-line pointer in the umbrella's `SKILL.md` so future agents find it.
+   Add via `skill_manage` with `action="write_file"`, `file_path="references/<topic>.md"` (or another path under one of those directories) and the file text as `body`, then add a one-line pointer in the umbrella's `SKILL.md` so future agents find it.
 4. **Create a new class-level umbrella** only when nothing existing fits. The name MUST be at the class level — not a PR number, error string, feature codename, library-alone name, or `fix-X` / `debug-Y` / `audit-Z` session artifact. If the name only makes sense for today's task, fall back to (1), (2), or (3).
 
 ## User-preference embedding

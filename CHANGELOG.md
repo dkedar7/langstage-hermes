@@ -2,6 +2,25 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.27] - 2026-12-26
+
+### Fixed
+- **`session_search` says "No matching sessions found." on a miss (#274).** The recorder
+  saves the assistant message holding the tool call before the tool runs, so the live
+  session always matched its own query; it was filtered out after the 50-row fetch and
+  the tool told the model the matches were "already in context". The current
+  conversation (its whole lineage) is now left out in the query itself, so it can
+  neither fake a hit nor crowd out an older session that matches.
+- **A skill's support files are within the agent's reach (#273).** `skill_view(name)`
+  now lists the skill's `references/`, `templates/`, `scripts/` and `assets/` files, and
+  `skill_view(name, file_path="references/template.md")` reads one. `skill_manage(
+  action="write_file", file_path=..., body=...)` writes a support file (inside those
+  directories only, copy-on-write for a bundled skill, audited so `audit rollback`
+  undoes it). Before, an extra `path` was dropped and the call replaced `SKILL.md`'s
+  body with the reference text while reporting success; `path` is now read as
+  `file_path`, and a `file_path` on any other action is refused. The review prompts
+  name `file_path`.
+
 ## [0.5.26] - 2026-12-24
 
 ### Fixed

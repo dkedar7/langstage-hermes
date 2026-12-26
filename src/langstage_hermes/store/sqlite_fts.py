@@ -889,8 +889,12 @@ class SqliteFtsStore(BaseStore):
         exclude_sources: Iterable[str] | None = None,
         role_filter: Iterable[str] | None = None,
         highlight: tuple[str, str] = (">>>", "<<<"),
+        exclude_session_ids: Iterable[str] | None = None,
     ) -> list[dict[str, Any]]:
         """BM25 search across messages.
+
+        ``exclude_session_ids`` leaves those sessions out in the query itself, before
+        ``limit`` applies (gh #274: the live session always matched its own search).
 
         Picks ``messages_fts_trigram`` when the query contains CJK so
         we don't tokenize 大别山 into ``大 AND 别 AND 山``. ``highlight`` is the
@@ -904,6 +908,7 @@ class SqliteFtsStore(BaseStore):
 
         excl = list(exclude_sources) if exclude_sources else []
         roles = list(role_filter) if role_filter else []
+        skip_ids = sorted(exclude_session_ids) if exclude_session_ids else []
 
         # Try the sanitized query; if FTS5 still rejects it, retry once with plain
         # words. If that fails too, say so (FtsQueryError) rather than returning
@@ -914,7 +919,7 @@ class SqliteFtsStore(BaseStore):
             candidates.append(fallback)
         last_exc: sqlite3.OperationalError | None = None
         for candidate in candidates:
-            sql, params = self._search_sql(candidate, excl, roles, highlight, limit)
+            sql, params = self._search_sql(candidate, excl, roles, highlight, limit, skip_ids)
             with self._lock:
                 try:
                     rows = self._conn.execute(sql, params).fetchall()
@@ -932,6 +937,7 @@ class SqliteFtsStore(BaseStore):
         roles: list[str],
         highlight: tuple[str, str],
         limit: int,
+        skip_ids: list[str] | None = None,
     ) -> tuple[str, list[Any]]:
         use_trigram = self._trigram_enabled and contains_cjk(cleaned) and _count_cjk(cleaned) >= 3
         if use_trigram:
@@ -965,6 +971,10 @@ class SqliteFtsStore(BaseStore):
             placeholders = ",".join("?" for _ in roles)
             where.append(f"m.role IN ({placeholders})")
             params.extend(roles)
+        if skip_ids:
+            placeholders = ",".join("?" for _ in skip_ids)
+            where.append(f"m.session_id NOT IN ({placeholders})")
+            params.extend(skip_ids)
 
         sql = f"""
             SELECT
