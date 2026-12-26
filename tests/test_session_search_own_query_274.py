@@ -27,8 +27,7 @@ def store(tmp_hermes_home: Path) -> SqliteFtsStore:
 def _own_call(store: SqliteFtsStore, sid: str, query: str) -> None:
     store.ensure_session(sid, source="user")
     store.record_message(sid, "user", "what did we decide about billing?")
-    store.record_message(sid, "assistant", "", tool_calls=[
-        {"id": "c0", "name": "session_search", "args": {"query": query}}])
+    store.record_message(sid, "assistant", "", tool_calls=[{"id": "c0", "name": "session_search", "args": {"query": query}}])
 
 
 def test_a_query_found_only_in_its_own_call_is_no_match(store):

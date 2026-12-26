@@ -22,7 +22,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langstage_hermes import HermesConfig, hermes_middleware
 
 LIVE = "lineage-check zebra"
-LEFT_OUT = "All matching sessions are in the current session's lineage"
+# The live session is left out, so its own words are not a match (gh #274).
+LEFT_OUT = "No matching sessions found."
 
 
 class _Scripted(GenericFakeChatModel):
