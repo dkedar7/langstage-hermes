@@ -270,12 +270,17 @@ def _discover(
     current_session_id: str,
     exclude_sources: list[str],
 ) -> str:
+    # The current conversation is left out in the query, not after the limit: the
+    # recorder saves this very tool call before it runs, so the live session always
+    # matched its own query and a miss was reported as "already in context" (gh #274).
+    current_lineage = store.lineage_ids(current_session_id) if current_session_id else set()
     try:
         raw_hits = store.search_messages(
             query,
             limit=50,
             exclude_sources=exclude_sources,
             role_filter=["user", "assistant"],
+            exclude_session_ids=current_lineage,
         )
     except FtsQueryError:
         # A rejected query is not "no history on this topic" (gh #233).
@@ -306,12 +311,7 @@ def _discover(
             break
 
     if not seen_lineages:
-        return (
-            f"## session_search (discover)\n\n"
-            f"**Query**: `{query}`\n\n"
-            "All matching sessions are in the current session's lineage "
-            "(already in context).\n"
-        )
+        return f"## session_search (discover)\n\n**Query**: `{query}`\n\nNo matching sessions found.\n"
 
     sections = [
         "## session_search (discover)",
