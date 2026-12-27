@@ -46,7 +46,8 @@ class HermesState(AgentState):
     """Names of skills currently loaded via ``skill_view``."""
 
     loaded_skill_bodies: NotRequired[Annotated[dict[str, str], PrivateStateAttr]]
-    """Cached SKILL.md bodies, keyed by skill name (cost-amortized)."""
+    """SKILL.md bodies as viewed, keyed by skill name. The prompt pins these skills with
+    their current text from the library (gh #276)."""
 
     # ── compression state ──
     last_compression_at: NotRequired[Annotated[int, PrivateStateAttr]]
