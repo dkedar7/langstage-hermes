@@ -112,8 +112,9 @@ def test_loaded_skill_bodies_injected(library):
     mw = SkillLoaderMiddleware(library)
     state = {
         "messages": [],
-        "loaded_skill_bodies": {"alpha-skill": "ALPHA BODY CONTENT"},
+        "loaded_skill_bodies": {"alpha-skill": "as it was when viewed"},
     }
+    _write_skill(library.dirs[0], name="alpha-skill", description="Use.", body="ALPHA BODY CONTENT")
     request = _build_request(system_prompt="ROOT", state=state)
 
     captured: dict[str, ModelRequest] = {}

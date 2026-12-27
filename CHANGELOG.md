@@ -2,6 +2,17 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.28] - 2026-12-27
+
+### Fixed
+- **A loaded skill stays current (#276).** `skill_view` pinned a copy of the skill's
+  text in the system prompt for the rest of the session, so after a patch, by the agent
+  or by the reflection review, every later model call still carried the old
+  instructions, and a deleted skill stayed there too. The `## Loaded skills` block now
+  reads each loaded skill from the library on every call and leaves out one that is
+  gone. A skill file that can't be parsed at that moment keeps the text it was viewed
+  with. Changing a loaded skill costs one prompt-cache miss.
+
 ## [0.5.27] - 2026-12-26
 
 ### Fixed

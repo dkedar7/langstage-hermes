@@ -2,8 +2,9 @@
 
 Per SPEC §5 the prompt-assembly module owns the *full* system prompt. This
 middleware only contributes its slice: the rendered skills index plus the
-bodies of any skills the model has already loaded via ``skill_view`` (which
-live in ``state["loaded_skill_bodies"]`` per SPEC §10.4).
+bodies of any skills the model has already loaded via ``skill_view`` (named in
+``state["loaded_skill_bodies"]`` per SPEC §10.4, with the text read from the library
+on each call, so a patched or deleted skill is never sent as it was; gh #276).
 
 We override ``wrap_model_call`` instead of using ``@dynamic_prompt`` because
 ``@dynamic_prompt`` *replaces* the system prompt — we want to *append* to
@@ -57,11 +58,12 @@ class SkillLoaderMiddleware(AgentMiddleware):
     """Inject the skills index + any loaded skill bodies into the system prompt.
 
     The skills block is appended to ``request.system_prompt`` (or its
-    SystemMessage equivalent) on every model call. Loaded skill bodies are
-    pulled from ``state["loaded_skill_bodies"]`` (populated by the
-    ``skill_view`` tool — see ``tools.py``) so a viewed skill persists in
-    context for the rest of the session without re-emitting through tool
-    results.
+    SystemMessage equivalent) on every model call. The names in
+    ``state["loaded_skill_bodies"]`` (populated by the ``skill_view`` tool — see
+    ``tools.py``) say which skills to pin, so a viewed skill persists in context for
+    the rest of the session without re-emitting through tool results. The text comes
+    from the library: the skill may have changed since it was viewed, by the agent, the
+    reflection review or the user (gh #276).
     """
 
     state_schema = _SkillLoaderStateExt
@@ -122,11 +124,33 @@ class SkillLoaderMiddleware(AgentMiddleware):
             logger.exception("failed to build skills system prompt; skipping")
             skills_block = ""
 
-        loaded_bodies = self._loaded_bodies(request)
+        loaded_bodies = self._current_bodies(self._loaded_bodies(request))
         loaded_block = self._render_loaded(loaded_bodies)
 
         parts = [p for p in (skills_block, loaded_block) if p]
         return "\n\n".join(parts)
+
+    def _current_bodies(self, viewed: dict[str, str]) -> dict[str, str]:
+        """The viewed skills with their text as it is on disk now (gh #276).
+
+        A skill that is gone (deleted, archived, disabled) is left out. One whose
+        SKILL.md can't be parsed right now keeps the text it was viewed with.
+        """
+        if not viewed:
+            return {}
+        try:
+            current = {skill.name: skill.body for skill in self.library.list()}
+            unreadable = {err.parent_name for err in self.library.load_errors}
+        except Exception:
+            logger.exception("failed to re-read loaded skills; using the text they were viewed with")
+            return viewed
+        bodies = {}
+        for name, text in viewed.items():
+            if name in current:
+                bodies[name] = current[name]
+            elif name in unreadable:
+                bodies[name] = text
+        return bodies
 
     @staticmethod
     def _loaded_bodies(request: ModelRequest) -> dict[str, str]:
