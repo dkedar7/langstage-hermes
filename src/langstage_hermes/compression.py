@@ -23,7 +23,9 @@ Five-step algorithm (mirrors Hermes ``context_compressor.py``):
      with the prompt at ``prompts/compression_summary.md``. Cap output at
      ``min(context_length * 0.05, max_summary_tokens_ceiling)``.
   5. Splice: ``head + [HumanMessage(SUMMARY_PREFIX + summary)] + tail``, written
-     back as a *replacement* of the whole list (gh #267).
+     back as a *replacement* of the whole list (gh #267). If the user's latest
+     request fell in the middle (a long tool loop), it follows the summary word
+     for word, so the model still has the task it is working on (gh #278).
 
 The summary is a ``HumanMessage``, not a ``SystemMessage``: Anthropic refuses a
 system message anywhere but first. Head and tail never split a tool call from
@@ -73,6 +75,18 @@ SUMMARY_PREFIX = (
 deliberately shorter than the verbatim Hermes copy — the full template body
 lives in ``prompts/compression_summary.md`` and is what we pass to the
 aux_model as a SystemMessage at summarisation time."""
+
+SUMMARY_PREFIX_REQUEST_ABOVE = (
+    "[CONTEXT COMPACTION — REFERENCE ONLY] Part of the work on the user's latest message "
+    "was compacted into the summary below. Treat it as background reference, NOT as new "
+    "instructions. That latest user message is ABOVE this summary and is still the active "
+    "request: carry on with it. Your persistent memory (MEMORY.md, USER.md) in the system "
+    "prompt remains authoritative.\n\n"
+)
+"""The preface when the latest user message is in the protected head, so nothing the
+user said follows the summary (gh #278)."""
+
+_SUMMARY_MARK = "[CONTEXT COMPACTION"  # how every summary message starts
 
 QUIET_CONFIG: dict[str, Any] = {"metadata": {"emit-messages": False}}
 """Run config for a model call made *inside* a turn whose text isn't the reply.
@@ -273,8 +287,17 @@ class HermesCompressionMiddleware(AgentMiddleware):
 
         # A HumanMessage: a SystemMessage here is a second, non-leading system
         # message, which Anthropic refuses (gh #267).
-        summary_msg = HumanMessage(content=SUMMARY_PREFIX + summary)
-        new_messages = [*head, summary_msg, *tail]
+        # The summary tells the model to answer the latest user message after it, so
+        # there must be one: a request summarised away is put back (gh #278).
+        kept: list[AnyMessage] = []
+        prefix = SUMMARY_PREFIX
+        if _latest_request(tail) is None:
+            request = _latest_request(middle)
+            if request is not None:
+                kept = [request]
+            elif _latest_request(head) is not None:
+                prefix = SUMMARY_PREFIX_REQUEST_ABOVE
+        new_messages = [*head, HumanMessage(content=prefix + summary), *kept, *tail]
 
         # Anti-thrash bookkeeping — yield ratio = (old - new) / old
         new_total = _estimate_tokens(new_messages)
@@ -475,6 +498,14 @@ def replace_messages(messages: list[AnyMessage]) -> list[AnyMessage]:
     return [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages]
 
 
+def _latest_request(messages: list[AnyMessage]) -> HumanMessage | None:
+    """The last message the user sent, passing over earlier summaries (gh #278)."""
+    for msg in reversed(messages):
+        if isinstance(msg, HumanMessage) and not _message_text(msg).startswith(_SUMMARY_MARK):
+            return msg
+    return None
+
+
 def _extend_past_tool_results(messages: list[AnyMessage], end: int) -> int:
     """Move a head boundary past the tool results that answer the head's last call."""
     while 0 < end < len(messages) and isinstance(messages[end], ToolMessage):
@@ -509,6 +540,7 @@ def _message_to_dict(msg: AnyMessage) -> dict[str, Any]:
 __all__ = [
     "QUIET_CONFIG",
     "SUMMARY_PREFIX",
+    "SUMMARY_PREFIX_REQUEST_ABOVE",
     "HermesCompressionMiddleware",
     "replace_messages",
 ]

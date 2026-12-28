@@ -2,6 +2,18 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.29] - 2026-12-28
+
+### Fixed
+- **Compression keeps the user's current request (#278).** In a long tool loop the
+  request could be summarised away, while the summary told the model to answer only the
+  user message after it, and there was none. The agent then dropped its task ("What
+  would you like to do?"). The latest user message now follows the summary word for word.
+  If it is among the first messages, which are kept anyway, the summary's preface says
+  the request above is still the active one.
+- `chat`'s warning about a missing aux-model key also says that long conversations will
+  be compressed without a summary.
+
 ## [0.5.28] - 2026-12-27
 
 ### Fixed

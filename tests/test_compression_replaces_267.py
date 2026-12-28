@@ -116,7 +116,7 @@ def test_tail_never_starts_with_an_orphaned_tool_result():
     msgs[-3] = AIMessage("", tool_calls=[{"name": "ls", "id": "t5", "args": {}}, {"name": "ls", "id": "t5b", "args": {}}])
 
     out = mw.compress(msgs)
-    summary_at = next(i for i, m in enumerate(out) if str(m.content).startswith(SUMMARY_PREFIX))
+    summary_at = next(i for i, m in enumerate(out) if str(m.content).startswith("[CONTEXT COMPACTION"))
     tail = out[summary_at + 1 :]
     assert not isinstance(tail[0], ToolMessage)
     called = {tc["id"] for m in out if isinstance(m, AIMessage) for tc in m.tool_calls}
