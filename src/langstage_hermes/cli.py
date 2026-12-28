@@ -374,7 +374,8 @@ def _warn_aux_model_key(model_aux: str | None, model_for_run: str) -> None:
     detail = _required_key_detail(aux, qualifier="aux ") if aux else None
     if detail is None:
         return
-    click.echo(click.style(f"  ! {detail}: skill and memory creation will fail", fg="yellow"), err=True)
+    lost = "skill and memory creation will fail, and long conversations will be compressed without a summary"
+    click.echo(click.style(f"  ! {detail}: {lost}", fg="yellow"), err=True)
     click.echo(
         click.style(
             "    set LANGSTAGE_HERMES_MODEL_AUX (or [model] aux_model) to a model you have a key for",
