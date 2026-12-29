@@ -863,15 +863,17 @@ def chat(model_id: str | None, agent_spec: str | None, workspace: str | None) ->
         agent_source=source,
         spec=_effective_agent_spec(agent_spec, cfg.agent_spec),
     )
+    from langstage_hermes.prompt import read_message
+
     while True:
         try:
-            line = input("> ").strip()
+            line, multiline = read_message()
         except (EOFError, KeyboardInterrupt):
             click.echo()
             break
         if not line:
             continue
-        if line.startswith("/"):
+        if line.startswith("/") and not multiline:
             should_exit = _dispatch_slash(line, state)
             if should_exit:
                 break
@@ -1615,7 +1617,9 @@ def _yolo_decision(frame: dict[str, Any]) -> dict[str, Any] | None:
     )
     if not is_review or "approve" not in (frame.get("allowed_decisions") or []):
         return None
-    return {"requests": requests, "resume": {"decisions": [{"type": "approve"} for _ in requests]}}
+    from langstage_core import decisions_resume
+
+    return {"requests": requests, "resume": decisions_resume([{"type": "approve"} for _ in requests])}
 
 
 def _ask_review(frame: dict[str, Any]) -> dict[str, Any] | None:
@@ -1655,7 +1659,9 @@ def _ask_review(frame: dict[str, Any]) -> dict[str, Any] | None:
                 decision["message"] = answer
             decisions.append(decision)
             click.echo(click.style("  ✗ rejected", fg="red"))
-    return {"requests": requests, "resume": {"decisions": decisions}}
+    from langstage_core import decisions_resume
+
+    return {"requests": requests, "resume": decisions_resume(decisions)}
 
 
 def _run_agent_turn(agent: Any, user_text: str, state: dict[str, Any]) -> None:

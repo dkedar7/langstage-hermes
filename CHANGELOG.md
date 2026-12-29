@@ -2,6 +2,21 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [0.5.30] - 2026-12-29
+
+### Fixed
+- **A paste in `chat` is one message (#280).** Each pasted line used to be its own turn,
+  so quoted text became instructions to the agent, and a pasted `/yolo` line switched on
+  automatic approval. Now the paste arrives whole, with its line breaks, and no line in it
+  runs as a command. Type `"""` to start and end a message of several lines.
+- **Arrow keys work at the `chat` prompt on Linux and macOS (#280).** Left and Right move in the
+  line and Up brings back an earlier message, instead of typing `^[[D`.
+- **Rejecting your own agent's plain `interrupt({...})` no longer runs the action
+  (langstage #276).** The answer was a dict, which is true in `if interrupt(...):`. It is now
+  `False` for reject and `True` for approve. Needs langstage-core 1.1.0. If your graph
+  reads `interrupt(...)["decisions"]`, add `"allowed_decisions": ["approve", "reject"]` to
+  the payload.
+
 ## [0.5.29] - 2026-12-28
 
 ### Fixed
