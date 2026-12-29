@@ -144,6 +144,9 @@ langstage-hermes chat -a my_agent.py:graph
 #   /quit
 ```
 
+A paste is one message, line breaks included, and a pasted line that starts with `/` is text,
+not a command. To type several lines yourself, start with `"""` and end with `"""`.
+
 ## Search your session history
 
 Every conversation is indexed in a local SQLite FTS5 store at `<HERMES_HOME>/state.db`. Query it from the terminal — **keyless and offline, no model call** — in the three documented modes:
