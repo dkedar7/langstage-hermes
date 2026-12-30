@@ -2,6 +2,16 @@
 
 All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Notes recall returns a runbook's steps, not blank headings (#283).** A `## Diagnosis`
+  with only `###` sections under it came back as an empty result, ranked first, and pushed
+  the sections with the steps out of the five that are returned. When more sections match
+  than are returned, `memory_recall` now says how many.
+- **A `#` comment inside a code block is no longer read as a heading (#282).** It split a
+  runbook's commands into separate results and replaced the service name on later sections.
+
 ## [0.5.30] - 2026-12-29
 
 ### Fixed

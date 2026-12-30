@@ -25,7 +25,8 @@ Each ``.md`` file is split into sections at every H1 / H2 / H3 heading
 Each section starts with its **ancestor headings**, then its own heading and
 body, so a nested ``### Rolling back`` under ``# Payments`` / ``## Operations``
 comes back as ``# Payments`` / ``## Operations`` / ``### Rolling back`` / body
-and the recall result carries its own context (gh #121). ``recall(query)``
+and the recall result carries its own context (gh #121). A ``#`` line inside a
+fenced code block is a comment, not a heading (gh #282). ``recall(query)``
 returns sections whose lowered text contains any query token of length ≥ 3.
 
 This is deliberately dumb — keyword overlap is robust, debuggable, and
@@ -59,7 +60,25 @@ def _resolve_notes_dir() -> Path:
     return Path(home) / "memories" / "notes"
 
 
-_SECTION_HEAD = re.compile(r"^(#{1,3})\s+(.+)$", re.MULTILINE)
+_SECTION_HEAD = re.compile(r"^(#{1,3})[ \t]+(.+)$", re.MULTILINE)
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$", re.MULTILINE)
+
+
+def _fenced_spans(text: str) -> list[tuple[int, int]]:
+    """``(start, end)`` of each fenced code block; one never closed runs to the end."""
+    spans: list[tuple[int, int]] = []
+    fence, start = "", 0
+    for m in _FENCE.finditer(text):
+        marks, rest = m.group(1), m.group(2)
+        if not fence:
+            if not (marks[0] == "`" and "`" in rest):  # ```inline``` isn't a fence
+                fence, start = marks, m.start()
+        elif marks[0] == fence[0] and len(marks) >= len(fence) and not rest.strip():
+            spans.append((start, m.end()))
+            fence = ""
+    if fence:
+        spans.append((start, len(text)))
+    return spans
 
 
 def _split_into_sections(text: str) -> list[str]:
@@ -68,10 +87,13 @@ def _split_into_sections(text: str) -> list[str]:
     Each section keeps its own heading and is prefixed with the headings of its
     ancestors (the enclosing ``#`` / ``##``), so a recalled ``###`` chunk says
     which project/service it belongs to instead of arriving context-less (gh #121).
+    A heading with nothing under it but deeper headings is not a section of its own:
+    they already carry it (gh #283).
     """
     if not text.strip():
         return []
-    matches = list(_SECTION_HEAD.finditer(text))
+    fenced = _fenced_spans(text)
+    matches = [m for m in _SECTION_HEAD.finditer(text) if not any(start <= m.start() < end for start, end in fenced)]
     if not matches:
         # No headings — the whole file is one section.
         return [text.strip()]
@@ -91,7 +113,8 @@ def _split_into_sections(text: str) -> list[str]:
         start = m.start()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         chunk = text[start:end].strip()
-        if chunk:
+        carried = i + 1 < len(matches) and len(matches[i + 1].group(1)) > level
+        if chunk and not (carried and chunk == m.group(0).strip()):
             sections.append("\n".join([*ancestors, chunk]))
     return sections
 
@@ -107,15 +130,20 @@ def search_notes(query: str, notes_dir: Path, *, limit: int = 5) -> list[str]:
     """Pure recall function — exported for direct use without instantiating
     the provider (so the agent's tooling, tests, or CLI can call it too).
 
-    Ranks sections by the count of distinct query tokens present, then by
-    section length (shorter wins on ties — more focused snippets).
+    Ranks sections by the count of distinct query tokens present, then puts those
+    with text under their heading first, then the shorter ones (more focused snippets).
     """
+    return _ranked_sections(query, notes_dir)[:limit]
+
+
+def _ranked_sections(query: str, notes_dir: Path) -> list[str]:
+    """Every matching section, best first."""
     if not notes_dir.is_dir():
         return []
     tokens = _tokenize_query(query)
     if not tokens:
         return []
-    scored: list[tuple[int, int, str]] = []  # (hit_count, -length, section)
+    scored: list[tuple[int, bool, int, str]] = []  # (hit_count, has text, -length, section)
     for path in sorted(notes_dir.glob("*.md")):
         try:
             content = path.read_text(encoding="utf-8")
@@ -128,9 +156,10 @@ def search_notes(query: str, notes_dir: Path, *, limit: int = 5) -> list[str]:
             if hits > 0:
                 # Prepend the source file so the agent knows where it came from.
                 prefixed = f"_From {path.name}:_\n{section}"
-                scored.append((hits, -len(section), prefixed))
+                has_text = any(line.strip() and not _SECTION_HEAD.match(line) for line in section.splitlines())
+                scored.append((hits, has_text, -len(section), prefixed))
     scored.sort(reverse=True)
-    return [s for _hits, _neg_len, s in scored[:limit]]
+    return [entry[-1] for entry in scored]
 
 
 class MarkdownProvider(MemoryProvider):
@@ -159,7 +188,14 @@ class MarkdownProvider(MemoryProvider):
         # behavior with other providers consistent.
         del mode
         notes_dir = self._notes_dir or _resolve_notes_dir()
-        return search_notes(query, notes_dir, limit=self._limit)
+        found = _ranked_sections(query, notes_dir)
+        out = found[: self._limit]
+        if len(found) > len(out):
+            # Without this the model takes what it got for all there is (gh #283).
+            out.append(
+                f"({len(found) - len(out)} more matching section(s) not shown. Search again with words from the part you need.)"
+            )
+        return out
 
     def record_turn(self, role: str, content: str) -> None:
         # Markdown notes are user-curated (or agent-curated via the
