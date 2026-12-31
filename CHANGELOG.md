@@ -4,6 +4,8 @@ All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be 
 
 ## [Unreleased]
 
+## [0.5.31] - 2026-12-31
+
 ### Fixed
 - **An agent that serves several people can keep them apart (#285).** Everything in one
   `HERMES_HOME` (memory, messages, skills) is shared by everyone the agent talks to, and a
