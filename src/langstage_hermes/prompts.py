@@ -48,6 +48,7 @@ from langchain.agents.middleware.types import (
 from langchain_core.messages import AIMessage, SystemMessage
 
 from langstage_hermes.memory.threat_patterns import scan as _threat_scan
+from langstage_hermes.tools.toolsets import is_implemented
 
 if TYPE_CHECKING:
     pass
@@ -308,7 +309,9 @@ def _build_stable_layer(
     parts.extend(_toolset_guidance_blocks(enabled_toolsets, memory_targets))
     _append_nonempty(parts, load_prompt("task_completion.md").strip())
 
-    if "computer_use" in enabled_toolsets:
+    # On by default like every toolset, but nothing implements it yet: don't describe a
+    # tool the model wasn't given (gh #271).
+    if "computer_use" in enabled_toolsets and is_implemented("computer_use"):
         _append_nonempty(parts, load_prompt("computer_use.md").strip())
 
     parts.extend(_model_family_blocks(model_id))

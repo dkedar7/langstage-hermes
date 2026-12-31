@@ -15,6 +15,13 @@ All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be 
 - **The README's `hermes_middleware()` example is a personal agent (#285).** It was a
   customer support agent, which shared one customer's details with the next. The README
   now says what is shared and shows one home per person.
+- **`chat` says when a tool call was refused (#271).** A rejected `memory` or
+  `skill_manage` call shows its reason, instead of looking like a save or printing a
+  Python traceback, and a skill that doesn't exist is no longer "loaded into context".
+- **The system prompt no longer describes a `computer_use` tool (#271).** There isn't one.
+  GPT and Gemini models are also told not to call a terminal or web search they weren't given.
+- **A miss in notes recall mentions notes in subfolders (#271).** They aren't searched, and
+  `memory notes` could say "No notes yet" with a folder full of them.
 - **Notes recall returns a runbook's steps, not blank headings (#283).** A `## Diagnosis`
   with only `###` sections under it came back as an empty result, ranked first, and pushed
   the sections with the steps out of the five that are returned. When more sections match

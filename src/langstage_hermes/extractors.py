@@ -112,6 +112,9 @@ class SkillViewExtractor:
         # with whatever data we return (None means no event).
         if not content:
             return None
+        # A failed call ("skill 'x' not found") loaded nothing (gh #271).
+        if (_parse_json_content(content) or {}).get("success") is False:
+            return None
         return {"loaded": True, "body_chars": len(str(content))}
 
 
