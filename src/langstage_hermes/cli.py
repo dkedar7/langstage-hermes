@@ -1263,7 +1263,9 @@ def _slash_memory(args: str, state: dict[str, Any]) -> bool:
     """Show MEMORY.md + USER.md current contents (live disk, not snapshot)."""
     from langstage_hermes.config import hermes_home
 
-    home = hermes_home()
+    # The running agent's own home if it was built with one (gh #285).
+    agent_cfg = getattr(state.get("agent"), "langstage_hermes_config", None)
+    home = getattr(agent_cfg, "home_override", None) or hermes_home()
     memory_md = home / "memories" / "MEMORY.md"
     user_md = home / "memories" / "USER.md"
     cfg = state.get("cfg")
@@ -1435,6 +1437,11 @@ def _rebuild_builtin_agent(state: dict[str, Any], cfg: Any) -> int:
     from langstage_hermes.agent import create_hermes_agent
 
     old = state["agent"]
+    own_home = getattr(getattr(old, "langstage_hermes_config", None), "home_override", None)
+    if own_home is not None and own_home != cfg.home_override:
+        # An --agent spec that gave the agent its own home: a rebuild from the chat's
+        # config would move it to the environment's home (gh #285).
+        raise ValueError(f"this agent keeps its memory in its own home ({own_home}); restart chat to change it")
     sid = state.get("session_id") or getattr(old, "langstage_hermes_session_id", None)
     try:
         apply_workspace(cfg.workspace_root)

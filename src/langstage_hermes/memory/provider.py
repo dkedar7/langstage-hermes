@@ -31,6 +31,7 @@ logged — the agent must keep running even when the provider is misbehaving.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Literal
 
 # Recall modes mirror Hermes's vocabulary. "hybrid" is the recommended default
@@ -42,6 +43,19 @@ RecallMode = Literal["hybrid", "context", "tools"]
 
 class MemoryProvider(ABC):
     """Abstract base class for cross-session memory providers."""
+
+    @classmethod
+    def for_home(cls, home: Path) -> MemoryProvider:
+        """Build the provider for a config with its own ``hermes_home`` (gh #285).
+
+        Override it to keep that home's data apart from every other home's. The default
+        refuses: Hermes can't tell whether a provider would mix two people's data.
+        """
+        raise ValueError(
+            f"memory provider {cls.__name__} doesn't support a hermes_home set in code ({home}): it has no "
+            "for_home(home). Add that classmethod to the provider, or turn it off with "
+            'overrides={"memory_provider": "noop"}.'
+        )
 
     @abstractmethod
     def setup_session(self, session_id: str, user_id: str | None = None) -> None:
@@ -152,6 +166,11 @@ class NoopMemoryProvider(MemoryProvider):
     call into ``provider.recall()`` / ``provider.record_turn()`` without
     a ``None`` check.
     """
+
+    @classmethod
+    def for_home(cls, home: Path) -> MemoryProvider:
+        """Nothing is stored, so any home will do."""
+        return cls()
 
     def setup_session(self, session_id: str, user_id: str | None = None) -> None:
         """No-op."""

@@ -22,6 +22,11 @@ jobs; ``create`` / ``resume`` / ``run-now`` wait for your approval) and
 Hermes never replaces your system prompt. Its sections (tool guidance, then the
 memory and user snapshots, then the skills index) are appended after yours.
 
+Everything Hermes keeps lives in one home, and an agent shares its home's memory,
+messages and skills with everyone it talks to. For an agent that serves several
+people, build one list per person, each with its own home (see
+:func:`hermes_middleware`).
+
 Not included, because they belong to the host agent: the filesystem and
 workspace-path middleware, model override, prompt caching, patching of dangling
 tool calls, and Hermes's own identity prompt. Use :func:`create_hermes_agent`
@@ -132,18 +137,28 @@ def hermes_middleware(
         agent = create_agent(
             "anthropic:claude-sonnet-4-6",
             tools=[my_tool],
-            system_prompt="You are Acme's support agent.",
+            system_prompt="You are my personal assistant.",
             middleware=[*hermes],
             checkpointer=InMemorySaver(),
         )
+
+    One list serves one person. Everything under one ``HERMES_HOME`` is shared by
+    everyone the agent talks to, and ``session_id`` separates conversations, not
+    people. For several people, give each a home and a list of their own::
+
+        config = HermesConfig.resolve(overrides={"hermes_home": f"homes/{user_id}"})
+        hermes = hermes_middleware(config)
 
     Args:
         config: Resolved configuration; defaults to ``HermesConfig.resolve()``
             (``langstage-hermes.toml`` and ``LANGSTAGE_HERMES_*``). It decides
             ``HERMES_HOME``, the nudge intervals, memory limits, curator timing
             and ``[agent].disabled_toolsets``, as for the full agent.
+            ``resolve(overrides={"hermes_home": ...})`` gives this list its own home,
+            whatever the environment says (gh #285).
         store: The FTS5 store to record into. Defaults to
-            ``<HERMES_HOME>/state.db``.
+            ``<HERMES_HOME>/state.db``. A store you pass is used as it is, so don't
+            share one between people.
         aux_model: The model the review subagent (and ``compression``'s
             summariser) uses: a chat model instance or a ``"provider:name"``
             string. Defaults to ``config.model_aux``, else ``config.model_default``.
@@ -167,7 +182,9 @@ def hermes_middleware(
         listing them.
 
     Raises:
-        ValueError: ``include`` or ``exclude`` names an unknown component.
+        ValueError: ``include`` or ``exclude`` names an unknown component, or the
+            config has its own ``hermes_home`` and something in use can't keep to it
+            (``cronjob``, or a ``memory.provider`` without ``for_home``).
 
     Notes:
         ``todo`` adds langchain's ``TodoListMiddleware``. ``create_deep_agent``
@@ -234,7 +251,7 @@ def hermes_middleware(
     if guidance or memory_mw is not None:
         out.append(PromptAssemblyMiddleware(enabled_toolsets=guidance, embedded=True, memory_targets=memory_targets))
     if "skills" in wanted:
-        out.append(SkillLoaderMiddleware(library, tools=skill_tools))
+        out.append(SkillLoaderMiddleware(library, tools=skill_tools, home=cfg.home_override))
         built.append("skills")
     if memory_mw is not None:
         out.append(memory_mw)
@@ -278,6 +295,7 @@ def hermes_middleware(
                 stale_days=cfg.curator_stale_after_days,
                 archive_days=cfg.curator_archive_after_days,
                 enabled=cfg.curator_enabled,
+                home=cfg.home_override,
             )
         )
         built.append("curator")
@@ -308,6 +326,8 @@ def hermes_middleware(
         from langchain.agents.middleware import AgentMiddleware
 
         from langstage_hermes.cron.tool import cronjob, cronjob_interrupt_config
+
+        _agent.refuse_cron_with_own_home(cfg)
 
         class HermesCronToolMiddleware(AgentMiddleware):
             """Carries the ``cronjob`` tool so the host's create_agent binds it."""

@@ -256,24 +256,26 @@ from langstage_hermes import hermes_middleware
 
 
 @tool
-def lookup_order(order_id: str) -> str:
-    """Look up an order by id."""
-    return f"order {order_id}: shipped"
+def add_task(task: str) -> str:
+    """Add a task to my to-do list."""
+    return f"added: {task}"
 
 
 model = init_chat_model("anthropic:claude-sonnet-4-6")
 agent = create_agent(
     model,
-    tools=[lookup_order],
-    system_prompt="You are Acme's support agent.",
+    tools=[add_task],
+    system_prompt="You are my personal assistant.",
     middleware=[*hermes_middleware(aux_model=model)],
     checkpointer=InMemorySaver(),
 )
 agent.invoke(
-    {"messages": [{"role": "user", "content": "Where is order 42?"}]},
+    {"messages": [{"role": "user", "content": "Remind me to book the dentist."}]},
     {"configurable": {"thread_id": "demo"}},
 )
 ```
+
+This agent is for one person. If yours talks to several, read [One home per person](#one-home-per-person) first.
 
 What you get by default:
 
@@ -291,9 +293,48 @@ Opt in to more with `include=`: `compression` (summarise long contexts), `todo` 
 - **Tools come with the middleware.** `create_agent` binds `memory`, the skill tools and `session_search` from the middleware, so you don't list them.
 - **`aux_model`** is the model the review subagent uses. Pass your own model (as above) to keep Hermes on the same provider and key; otherwise it uses `model_aux` or `model_default` from your Hermes config.
 - **It also works with `deepagents.create_deep_agent(..., middleware=[*hermes_middleware()])`.** Don't include `todo` there, since deep agents already have it.
-- **Config** comes from `langstage-hermes.toml` and `LANGSTAGE_HERMES_*` as usual: `HERMES_HOME`, nudge intervals, memory limits and `[agent] disabled_toolsets` all apply. Pass `config=HermesConfig.resolve(overrides={...})` to set them in code.
+- **Config** comes from `langstage-hermes.toml` and `LANGSTAGE_HERMES_*` as usual: `HERMES_HOME`, nudge intervals, memory limits and `[agent] disabled_toolsets` all apply. Pass `config=HermesConfig.resolve(overrides={...})` to set them in code, `hermes_home` included.
 - The returned list also carries `.store`, `.library` and `.session_id`, and `.close()` closes its SQLite connections.
-- Conversations are recorded under `.session_id` (pass `session_id=` to choose it), and `session_search` leaves that live session out of its results. To keep separate conversations as separate sessions, build one list per conversation, or put a `session_id` in each run's input state: `agent.invoke({"messages": [...], "session_id": "chat-7"}, ...)`.
+- `session_id` separates conversations, not people. Conversations are recorded under `.session_id` (pass `session_id=` to choose it), and `session_search` leaves that live session out of its results. To keep separate conversations as separate sessions, build one list per conversation, or put a `session_id` in each run's input state: `agent.invoke({"messages": [...], "session_id": "chat-7"}, ...)`.
+
+### One home per person
+
+Everything Hermes keeps is in one home (`HERMES_HOME`): memory, the user profile, recorded messages and skills. **Everyone the agent talks to shares it.** What it saves about one person goes into the prompt of the next person's conversation, and `session_search` finds the first person's messages. A `session_id` does not change that.
+
+For an agent that serves several people, such as a support agent, build one agent per person, each with its own home:
+
+```python
+from functools import cache
+
+from langstage_hermes import HermesConfig
+
+
+@cache
+def agent_for(user_id: str):  # your own id for a signed-in person, not text they typed
+    config = HermesConfig.resolve(overrides={"hermes_home": f"homes/{user_id}"})
+    return create_agent(
+        model,
+        tools=[add_task],
+        system_prompt="You are Acme's support agent.",
+        middleware=[*hermes_middleware(config, aux_model=model)],
+        checkpointer=InMemorySaver(),
+    )
+
+
+for user_id in ("alice", "bob"):
+    agent_for(user_id).invoke(
+        {"messages": [{"role": "user", "content": "Where is my order?"}]},
+        {"configurable": {"thread_id": user_id}},
+    )
+```
+
+The homes don't affect each other or `HERMES_HOME`, so one process can serve them all, sync or async. `create_hermes_agent(config)` takes the same config.
+
+- Each home has its own `config.toml`. Put settings for everybody in the project's `langstage-hermes.toml`.
+- Skills in the project's `.langstage-hermes/skills` and in `skills.external_dirs` are readable from every home. An agent with its own home never writes to them.
+- `cronjob` raises `ValueError` here, because scheduled jobs always live in the environment's `HERMES_HOME`. So does a third-party `memory.provider` that doesn't implement `for_home(home)`.
+
+With one shared home, `exclude=["memory", "recorder"]` stops saved facts and messages from reaching other people, but not skills: the agent can still write one from a conversation, and everyone's agent reads it. Exclude `skills` and `reflection` as well to close that.
 
 Not included, because they belong to your agent: the filesystem tools, model switching, prompt caching and Hermes's own identity prompt. Use `create_hermes_agent()` when you want the whole Hermes agent.
 

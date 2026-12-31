@@ -269,6 +269,7 @@ def _write_run_report(
     lifecycle_result: dict[str, list[str]],
     llm_summary: str | None,
     error: str | None,
+    home: Path | None = None,
 ) -> Path | None:
     """Persist a per-run report under ``<HERMES_HOME>/logs/curator/``.
 
@@ -276,7 +277,7 @@ def _write_run_report(
     Best-effort: returns the directory path on success, ``None`` on I/O
     failure (caller logs and continues — reporting must never break the run).
     """
-    root = _hermes_home() / "logs" / "curator"
+    root = (home or _hermes_home()) / "logs" / "curator"
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -395,8 +396,10 @@ class CuratorMiddleware(AgentMiddleware):
         archive_days: int = 90,
         enabled: bool = True,
         curator_graph: Any | None = None,
+        home: Path | None = None,
     ) -> None:
         super().__init__()
+        self.home = home  # where run reports go; None reads the environment (gh #285)
         self.library = library
         self.store = store
         self.interval_hours = interval_hours
@@ -497,6 +500,7 @@ class CuratorMiddleware(AgentMiddleware):
             lifecycle_result=lifecycle_result,
             llm_summary=llm_summary,
             error=error,
+            home=self.home,
         )
 
         cstate.update(

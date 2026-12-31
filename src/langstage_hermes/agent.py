@@ -144,8 +144,25 @@ def _resolve_provider(cfg: HermesConfig) -> Any:
             e,
         )
         provider_cls = NoopMemoryProvider
+    if cfg.home_override is not None:
+        # Its own home (gh #285): a provider that can't keep to it raises here.
+        return provider_cls.for_home(cfg.home_override)
     provider = provider_cls() if provider_cls else None
     return provider
+
+
+def refuse_cron_with_own_home(cfg: HermesConfig) -> None:
+    """Raise if ``cronjob`` is wanted by a config with its own home (gh #285).
+
+    Jobs are kept in, and run by, the one daemon of the environment's ``HERMES_HOME``,
+    so a job made for one person would be listed to, and run as, everybody.
+    """
+    if cfg.home_override is not None:
+        raise ValueError(
+            "the cronjob tool can't be used with a hermes_home set in code: scheduled jobs always live in the "
+            "environment's HERMES_HOME, which every agent in this process shares. Leave `cronjob` / "
+            "`cron.agent_tool` off, or run one process per person with HERMES_HOME set."
+        )
 
 
 def _open_library(cfg: HermesConfig, sid: str, db_path: Path) -> SkillLibrary:
@@ -232,6 +249,8 @@ def create_hermes_agent(
 
     Args:
         config: Resolved configuration; defaults to ``HermesConfig.resolve()``.
+            ``HermesConfig.resolve(overrides={"hermes_home": ...})`` gives this agent
+            a home of its own (gh #285). The workspace is separate from the home.
         workspace: Filesystem root for the file toolset; defaults to ``cwd``.
             Ignored when ``backend`` is supplied — the backend owns its own
             root.
@@ -322,6 +341,7 @@ def create_hermes_agent(
     if cfg.cron_agent_tool and "cronjob" in enabled_toolsets:
         from langstage_hermes.cron.tool import cronjob, cronjob_interrupt_config
 
+        refuse_cron_with_own_home(cfg)
         tools.append(cronjob)
         interrupt_on["cronjob"] = cronjob_interrupt_config()
 
@@ -377,8 +397,9 @@ def create_hermes_agent(
             workspace_root=ws,
             virtual_files=backend is None,
             memory_targets=memory_targets,
+            home=cfg.home_override,
         ),
-        SkillLoaderMiddleware(library),
+        SkillLoaderMiddleware(library, home=cfg.home_override),
         # Memory snapshot loader / writer.
         # memory.memory_enabled / user_profile_enabled gate each layer (gh #228).
         MemoryToolMiddleware.from_config(cfg),
@@ -407,6 +428,7 @@ def create_hermes_agent(
             stale_days=cfg.curator_stale_after_days,
             archive_days=cfg.curator_archive_after_days,
             enabled=cfg.curator_enabled,
+            home=cfg.home_override,
         ),
         # Deepagents built-ins. Todo and delegation are left out whole when their
         # toolset is disabled, so the prompt doesn't describe a tool that isn't there.

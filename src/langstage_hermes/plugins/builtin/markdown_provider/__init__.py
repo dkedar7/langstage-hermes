@@ -176,6 +176,11 @@ class MarkdownProvider(MemoryProvider):
         self._notes_dir = notes_dir
         self._limit = limit
 
+    @classmethod
+    def for_home(cls, home: Path) -> MemoryProvider:
+        """Recall over ``<home>/memories/notes`` only (gh #285)."""
+        return cls(notes_dir=home / "memories" / "notes")
+
     def setup_session(self, session_id: str, user_id: str | None = None) -> None:
         # Nothing to set up; recall reads files on demand. The session_id /
         # user_id args are kept for ABC compatibility.
