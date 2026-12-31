@@ -185,8 +185,9 @@ class ExternalSkillError(ReadOnlySkillError):
 
     def __init__(self, name: str, directory: Path, verb: str = "modify") -> None:
         super().__init__(
-            f"{name!r} comes from skills.external_dirs ({directory}); refusing to {verb} it there "
-            f"(external dirs are read-only to Hermes). Change it in that checkout, or hide it with "
+            f"{name!r} comes from a shared skills directory ({directory}); refusing to {verb} it there "
+            f"(skills.external_dirs, and the project's skills when hermes_home is set in code, are "
+            f"read-only to Hermes). Change it in that directory, or hide it with "
             f'`skills.disabled` (e.g. `[skills] disabled = ["{name}"]`).'
         )
         self.skill_name = name
@@ -237,6 +238,8 @@ def skill_search_dirs(cfg: Any, *, home: Path | None = None) -> tuple[list[Path]
     (gh #241), so new skills land in the project shadow if there is one, else
     ``<HERMES_HOME>/skills`` — the same place ``skills install`` puts them.
     The agent and the CLI both build their library from this one function.
+    For a config with its own home (``overrides={"hermes_home": ...}``) the project
+    shadow is discovery-only too (gh #285).
 
     ``cfg`` is a resolved :class:`~langstage_hermes.config.HermesConfig`;
     ``home`` overrides ``cfg.hermes_home`` for the user dir.
@@ -251,12 +254,17 @@ def skill_search_dirs(cfg: Any, *, home: Path | None = None) -> tuple[list[Path]
     dirs.append((home if home is not None else cfg.hermes_home) / "skills")
     # Project shadow.
     project = Path.cwd() / ".langstage-hermes" / "skills"
+    external: list[Path] = []
     if project.is_dir():
         dirs.append(project)
-    own = list(dirs)
+        # Every home in this process sees the project's skills. A config with its own
+        # home reads them but writes only to that home, or a skill learned with one
+        # person would reach the next (gh #285).
+        if cfg.home_override is not None and not _same_path(project, dirs[-2]):
+            external.append(project)
+    own = [d for d in dirs if d not in external]
     # Extra dirs from config. One that is really the user or project dir (an
     # external_dirs entry pointing at HERMES_HOME/skills) stays writable.
-    external: list[Path] = []
     for extra in cfg.skills_external_dirs:
         path = Path(extra).expanduser()
         dirs.append(path)

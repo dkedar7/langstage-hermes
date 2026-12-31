@@ -139,7 +139,7 @@ def test_calls_that_change_nothing_record_nothing(home: Path) -> None:
 
 
 def test_audit_failure_never_fails_the_write(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _boom() -> Any:
+    def _boom(home: Path | None = None) -> Any:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(memory_audit, "_open_log", _boom)

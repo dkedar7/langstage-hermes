@@ -136,6 +136,14 @@ def search_notes(query: str, notes_dir: Path, *, limit: int = 5) -> list[str]:
     return _ranked_sections(query, notes_dir)[:limit]
 
 
+def skipped_notes_note(notes_dir: Path) -> str:
+    """Says how many notes sit in subfolders, which aren't searched; ``""`` if none (gh #271)."""
+    n = sum(1 for p in notes_dir.glob("*/**/*.md") if p.is_file()) if notes_dir.is_dir() else 0
+    if not n:
+        return ""
+    return f"{n} note{'s' if n != 1 else ''} in subfolders not searched: only *.md files directly in the notes folder are."
+
+
 def _ranked_sections(query: str, notes_dir: Path) -> list[str]:
     """Every matching section, best first."""
     if not notes_dir.is_dir():
@@ -176,6 +184,11 @@ class MarkdownProvider(MemoryProvider):
         self._notes_dir = notes_dir
         self._limit = limit
 
+    @classmethod
+    def for_home(cls, home: Path) -> MemoryProvider:
+        """Recall over ``<home>/memories/notes`` only (gh #285)."""
+        return cls(notes_dir=home / "memories" / "notes")
+
     def setup_session(self, session_id: str, user_id: str | None = None) -> None:
         # Nothing to set up; recall reads files on demand. The session_id /
         # user_id args are kept for ABC compatibility.
@@ -189,6 +202,9 @@ class MarkdownProvider(MemoryProvider):
         del mode
         notes_dir = self._notes_dir or _resolve_notes_dir()
         found = _ranked_sections(query, notes_dir)
+        if not found:
+            skipped = skipped_notes_note(notes_dir)
+            return [f"(No notes match. {skipped})"] if skipped else []
         out = found[: self._limit]
         if len(found) > len(out):
             # Without this the model takes what it got for all there is (gh #283).

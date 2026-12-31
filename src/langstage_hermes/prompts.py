@@ -48,6 +48,7 @@ from langchain.agents.middleware.types import (
 from langchain_core.messages import AIMessage, SystemMessage
 
 from langstage_hermes.memory.threat_patterns import scan as _threat_scan
+from langstage_hermes.tools.toolsets import is_implemented
 
 if TYPE_CHECKING:
     pass
@@ -126,14 +127,15 @@ def _resolve_hermes_home() -> Path | None:
     return Path(raw).expanduser()
 
 
-def _load_identity() -> str:
+def _load_identity(home: Path | None = None) -> str:
     """``<HERMES_HOME>/SOUL.md`` if present, else ``default_identity.md``.
 
     Per Hermes convention, ``SOUL.md`` lets a user override the agent's
     identity globally; the default is always present and ships with the
-    package so a fresh install still has a coherent persona.
+    package so a fresh install still has a coherent persona. ``home`` is the
+    config's own home (gh #285); ``None`` reads the environment.
     """
-    home = _resolve_hermes_home()
+    home = home or _resolve_hermes_home()
     if home is not None:
         soul = home / "SOUL.md"
         if soul.is_file():
@@ -298,15 +300,18 @@ def _build_stable_layer(
     workspace_root: Path | None,
     virtual_files: bool = False,
     memory_targets: tuple[str, ...] = ("memory", "user"),
+    home: Path | None = None,
 ) -> str:
     """Assemble the stable layer (identity + guidance + env hints + platform hint)."""
     parts: list[str] = []
 
-    _append_nonempty(parts, _load_identity())
+    _append_nonempty(parts, _load_identity(home))
     parts.extend(_toolset_guidance_blocks(enabled_toolsets, memory_targets))
     _append_nonempty(parts, load_prompt("task_completion.md").strip())
 
-    if "computer_use" in enabled_toolsets:
+    # On by default like every toolset, but nothing implements it yet: don't describe a
+    # tool the model wasn't given (gh #271).
+    if "computer_use" in enabled_toolsets and is_implemented("computer_use"):
         _append_nonempty(parts, load_prompt("computer_use.md").strip())
 
     parts.extend(_model_family_blocks(model_id))
@@ -430,6 +435,8 @@ class PromptAssemblyMiddleware(AgentMiddleware):
         memory_targets: The memory layers that are on (``enabled_targets(cfg)``).
             With one off, the memory guidance says which layer is kept and what
             not to save in it (gh #228). Default: both.
+        home: Where ``SOUL.md`` is read from (gh #285). Default: ``None`` (the
+            environment's ``HERMES_HOME``).
     """
 
     def __init__(
@@ -442,7 +449,9 @@ class PromptAssemblyMiddleware(AgentMiddleware):
         virtual_files: bool = False,
         embedded: bool = False,
         memory_targets: tuple[str, ...] | list[str] = ("memory", "user"),
+        home: Path | None = None,
     ) -> None:
+        self.home = home
         self.embedded = embedded
         self.memory_targets: tuple[str, ...] = tuple(memory_targets)
         self.enabled_toolsets: tuple[str, ...] = tuple(enabled_toolsets)
@@ -472,6 +481,7 @@ class PromptAssemblyMiddleware(AgentMiddleware):
             workspace_root=self.workspace_root,
             virtual_files=self.virtual_files,
             memory_targets=self.memory_targets,
+            home=self.home,
         )
         context = _build_context_layer(
             system_message=self.system_message,

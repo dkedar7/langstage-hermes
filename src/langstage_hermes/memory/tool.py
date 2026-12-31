@@ -206,17 +206,19 @@ def _hermes_home() -> Path:
     return hermes_home()
 
 
-def _memory_dir() -> Path:
+def _memory_dir(home: Path | None = None) -> Path:
     """Profile-scoped memory directory. Resolved per-call so HERMES_HOME swaps stick.
+
+    ``home`` is the config's own home (gh #285); ``None`` reads the environment.
 
     Caching this at import time would break the ``tmp_hermes_home`` fixture
     (and real-world profile switches), so we re-resolve every call. Cheap.
     """
-    return _hermes_home() / "memories"
+    return (home or _hermes_home()) / "memories"
 
 
-def _file_for(target: Target) -> Path:
-    return _memory_dir() / ("USER.md" if target == "user" else "MEMORY.md")
+def _file_for(target: Target, home: Path | None = None) -> Path:
+    return _memory_dir(home) / ("USER.md" if target == "user" else "MEMORY.md")
 
 
 def _read_entries(path: Path) -> list[str]:
@@ -286,6 +288,7 @@ def _write_and_record(
     action: str,
     session_id: str | None,
     tool_call_id: str | None,
+    home: Path | None = None,
 ) -> str | None:
     """Write *entries* to *path* and append the change to the audit log (gh #222).
 
@@ -303,6 +306,7 @@ def _write_and_record(
         source="agent",
         session_id=session_id,
         tool_call_id=tool_call_id,
+        home=home,
     )
     return note
 
@@ -357,16 +361,18 @@ def build_snapshot(
     user_char_limit: int = DEFAULT_USER_CHAR_LIMIT,
     memory_enabled: bool = True,
     user_profile_enabled: bool = True,
+    home: Path | None = None,
 ) -> dict[str, str]:
     """Return ``{"memory_snapshot": ..., "user_snapshot": ...}`` from disk.
 
     Pure function — useful for tests and for the prompt-assembly middleware to
     rebuild the snapshot on demand (e.g. ``/reload`` slash command). A layer
     that is turned off (gh #228) is not read and its snapshot is ``""``.
+    ``home`` reads that home instead of the environment's (gh #285).
     """
-    _memory_dir().mkdir(parents=True, exist_ok=True)
-    mem_entries = _read_entries(_file_for("memory")) if memory_enabled else []
-    usr_entries = _read_entries(_file_for("user")) if user_profile_enabled else []
+    _memory_dir(home).mkdir(parents=True, exist_ok=True)
+    mem_entries = _read_entries(_file_for("memory", home)) if memory_enabled else []
+    usr_entries = _read_entries(_file_for("user", home)) if user_profile_enabled else []
 
     # Dedupe before sanitizing — keeps placeholders deterministic in tests.
     mem_entries = list(dict.fromkeys(mem_entries))
@@ -426,13 +432,15 @@ def _make_memory_tool(
     memory_char_limit: int,
     user_char_limit: int,
     targets: tuple[str, ...] = ("memory", "user"),
+    home: Path | None = None,
 ):
     """Build the ``memory`` tool bound to the configured char limits.
 
     The tool is built as a closure (not a module-level function) so the
     char limits travel with the middleware instance — letting two
     differently-configured middlewares coexist in tests. ``targets`` names the
-    layers that are on; the tool refuses the others (gh #228).
+    layers that are on; the tool refuses the others (gh #228). ``home`` ties the
+    tool to one home (gh #285); ``None`` reads the environment on every call.
     """
 
     def _limit_for(target: Target) -> int:
@@ -487,6 +495,7 @@ def _make_memory_tool(
                 action=audit_action,
                 session_id=session_id,
                 tool_call_id=tool_call_id or None,
+                home=home,
             )
 
         # Validate target up front — anything else is a programming bug,
@@ -505,7 +514,7 @@ def _make_memory_tool(
             payload = _format_error(action, _disabled_message(target))
             return Command(update={"messages": [ToolMessage(content=payload, tool_call_id=tool_call_id)]})
 
-        path = _file_for(target)
+        path = _file_for(target, home)
         limit = _limit_for(target)
         entries = _read_entries(path)  # always read fresh — picks up sister-session writes
 
@@ -676,6 +685,7 @@ class MemoryToolMiddleware(AgentMiddleware):
         user_char_limit: int = DEFAULT_USER_CHAR_LIMIT,
         memory_enabled: bool = True,
         user_profile_enabled: bool = True,
+        home: Path | None = None,
     ) -> None:
         """Initialize the middleware.
 
@@ -687,7 +697,10 @@ class MemoryToolMiddleware(AgentMiddleware):
                 out of the snapshot and makes the tool refuse ``target="memory"``.
             user_profile_enabled: ``memory.user_profile_enabled``. The same for
                 USER.md and ``target="user"``. With both off no tool is bound.
+            home: The home the snapshot, the tool and its audit rows use (gh #285).
+                ``None`` reads the environment on each use.
         """
+        self.home = home
         self.memory_char_limit = memory_char_limit
         self.user_char_limit = user_char_limit
         self.memory_enabled = memory_enabled
@@ -695,19 +708,20 @@ class MemoryToolMiddleware(AgentMiddleware):
         targets = tuple(t for t, on in (("memory", memory_enabled), ("user", user_profile_enabled)) if on)
         # Tools attribute is read by `create_agent` at compile time.
         self.tools = (
-            [_make_memory_tool(memory_char_limit=memory_char_limit, user_char_limit=user_char_limit, targets=targets)]
+            [_make_memory_tool(memory_char_limit=memory_char_limit, user_char_limit=user_char_limit, targets=targets, home=home)]
             if targets
             else []
         )
 
     @classmethod
     def from_config(cls, cfg: Any) -> MemoryToolMiddleware:
-        """Build from a resolved ``HermesConfig``: char limits and both layer switches (gh #228)."""
+        """Build from a resolved ``HermesConfig``: char limits, both layer switches (gh #228) and home."""
         return cls(
             memory_char_limit=cfg.memory_char_limit,
             user_char_limit=cfg.memory_user_char_limit,
             memory_enabled=bool(cfg.memory_enabled),
             user_profile_enabled=bool(cfg.memory_user_profile_enabled),
+            home=cfg.home_override,
         )
 
     def before_agent(self, state: Any, runtime: Any) -> dict[str, Any] | None:
@@ -729,6 +743,7 @@ class MemoryToolMiddleware(AgentMiddleware):
             user_char_limit=self.user_char_limit,
             memory_enabled=self.memory_enabled,
             user_profile_enabled=self.user_profile_enabled,
+            home=self.home,
         )
         # Seed turns_since_memory if absent — first turn after fresh start.
         return {

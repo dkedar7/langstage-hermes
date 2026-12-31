@@ -124,10 +124,15 @@ def _write_disk_snapshot(cache_path: Path, manifest_hash: str, prompt: str) -> N
         logger.debug("could not write skills prompt snapshot %s: %s", cache_path, exc)
 
 
+def snapshot_path(home: Path) -> Path:
+    """The rendered skills index's cache file in ``home``."""
+    return home / ".skills_prompt_snapshot.json"
+
+
 def _default_cache_path() -> Path:
     from langstage_hermes.config import hermes_home
 
-    return hermes_home().expanduser() / ".skills_prompt_snapshot.json"
+    return snapshot_path(hermes_home().expanduser())
 
 
 # ---------------------------------------------------------------------------
@@ -197,8 +202,8 @@ def build_skills_system_prompt(
             return cached
 
     # 2. Disk snapshot hit?
-    snapshot_path = cache_path if cache_path is not None else _default_cache_path()
-    snapshot = _read_disk_snapshot(snapshot_path)
+    disk_path = cache_path if cache_path is not None else _default_cache_path()
+    snapshot = _read_disk_snapshot(disk_path)
     if snapshot is not None and snapshot[0] == manifest_hash:
         prompt = snapshot[1]
         _store_prompt(manifest_hash, prompt)
@@ -207,7 +212,7 @@ def build_skills_system_prompt(
     # 3. Render afresh and populate both caches.
     prompt = _render(skills)
     _store_prompt(manifest_hash, prompt)
-    _write_disk_snapshot(snapshot_path, manifest_hash, prompt)
+    _write_disk_snapshot(disk_path, manifest_hash, prompt)
     return prompt
 
 

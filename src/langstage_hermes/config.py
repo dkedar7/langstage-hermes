@@ -32,7 +32,7 @@ import os
 import sys
 import warnings
 from collections.abc import Callable
-from dataclasses import MISSING, dataclass, field, fields
+from dataclasses import MISSING, InitVar, dataclass, field, fields
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -151,10 +151,20 @@ def hermes_home() -> Path:
     return new_home
 
 
-def _hermes_global_toml_path() -> Path:
-    """Compute the global Hermes config path, honoring the home overrides."""
-    base = hermes_home()
-    return base / "config.toml"
+def _hermes_global_toml_path(home: Path | None = None) -> Path:
+    """The global Hermes config path: under ``home`` when given, else the env home."""
+    return (home or hermes_home()) / "config.toml"
+
+
+def _home_override_path(value: Any) -> Path:
+    """An explicit ``hermes_home`` as an absolute path; raises ``ValueError`` if it isn't one (gh #285).
+
+    Other malformed overrides fall back with a note. Falling back here would mean the
+    shared env home, so one person's data would land in everyone's.
+    """
+    if not isinstance(value, (str, os.PathLike)) or not str(value).strip():
+        raise ValueError(f"hermes_home must be a directory path, got {value!r}")
+    return Path(os.path.abspath(os.path.expanduser(value)))
 
 
 def _find_hermes_project_toml(start: Path | None = None) -> Path | None:
@@ -203,6 +213,7 @@ def _warn_legacy_hermes_toml(path: Path) -> None:
 
 def _load_hermes_toml_layers(
     start: Path | None = None,
+    home: Path | None = None,
 ) -> tuple[dict, list[Path], list[tuple[Path, dict]], list[tuple[Path, str]]]:
     """Load the global ``$HERMES_HOME/config.toml`` and project ``langstage-hermes.toml``.
 
@@ -219,7 +230,7 @@ def _load_hermes_toml_layers(
     malformed: list[tuple[Path, str]] = []
     merged: dict = {}
     candidates: list[Path] = []
-    gpath = _hermes_global_toml_path()
+    gpath = _hermes_global_toml_path(home)
     if gpath.is_file():
         candidates.append(gpath)
     ppath = _find_hermes_project_toml(start)
@@ -651,12 +662,24 @@ class HermesConfig(HostConfig):
         "skills_external_dirs": "path",
     }
 
-    # ── convenience property ──
+    # ── home ──
+
+    # The home this config was given in code, or None to read the environment on each
+    # use (gh #285). An InitVar, not a field: `fields()` (so --show-config, TOML and env
+    # resolution) doesn't see it, but `dataclasses.replace()` still carries it over.
+    home_override: InitVar[Path | str | None] = None
+
+    def __post_init__(self, home_override: Path | str | None) -> None:
+        self.home_override = None if home_override is None else _home_override_path(home_override)
 
     @property
     def hermes_home(self) -> Path:
-        """Resolved HERMES_HOME path — same precedence as the module helper."""
-        return hermes_home()
+        """The home everything built from this config reads and writes.
+
+        ``resolve(overrides={"hermes_home": ...})`` if given, else the environment, read
+        now with the same precedence as the module helper.
+        """
+        return self.home_override or hermes_home()
 
     def skills_filter_config(self) -> dict[str, Any]:
         """Shape the disabled-skill knobs for ``SkillLibrary(config=...)``.
@@ -725,9 +748,15 @@ class HermesConfig(HostConfig):
              fallback (canonical wins) and warn.
           5. Explicit ``overrides`` keyword
 
+        ``overrides={"hermes_home": path}`` sets the home for this config alone, without
+        touching the environment: layer 3 reads that home's ``config.toml``, and an
+        agent or middleware built from the config keeps everything there. An empty or
+        non-path value raises ``ValueError`` (gh #285).
+
         ``use_toml=False`` skips both TOML layers.
         """
         overrides = {k: v for k, v in (overrides or {}).items() if v is not None}
+        home = _home_override_path(overrides["hermes_home"]) if "hermes_home" in overrides else None
         env = os.environ if env is None else env
 
         # Layer 2: cross-host TOML (langstage.toml / deepagents.toml), through core's
@@ -737,7 +766,7 @@ class HermesConfig(HostConfig):
         empty: tuple = ({}, [], [], [])
         base_toml_data, base_toml_paths, base_toml_parsed, base_malformed = _load_toml_layers(toml_start) if use_toml else empty
         hermes_toml_data, hermes_toml_paths, hermes_toml_parsed, hermes_malformed = (
-            _load_hermes_toml_layers(toml_start) if use_toml else empty
+            _load_hermes_toml_layers(toml_start, home) if use_toml else empty
         )
         # Every value this resolve had to drop, as data for core's config_issues().
         value_issues: list[dict] = []
@@ -862,7 +891,7 @@ class HermesConfig(HostConfig):
             values[name] = val
             sources[name] = src
 
-        obj = cls(**values)
+        obj = cls(**values, home_override=home)
         obj._sources = sources  # type: ignore[attr-defined]
         obj._toml_paths = base_toml_paths + hermes_toml_paths  # type: ignore[attr-defined]
         # The attributes core's describe() / config_dict() / malformed_toml() /
@@ -923,7 +952,7 @@ class HermesConfig(HostConfig):
         single ``HostConfig.describe`` (config-diagnostic consolidation).
         """
         text = super().describe(omit_keys=omit_keys, configurable=configurable)
-        global_toml = _hermes_global_toml_path()
+        global_toml = _hermes_global_toml_path(self.home_override)
         # Build the "looked for" list from the SAME constants the resolver iterates
         # (_find_hermes_project_toml searches HERMES_PROJECT_TOML then the legacy
         # LEGACY_HERMES_PROJECT_TOML per directory), so the diagnostic can never claim

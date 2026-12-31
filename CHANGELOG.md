@@ -5,6 +5,23 @@ All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be 
 ## [Unreleased]
 
 ### Fixed
+- **An agent that serves several people can keep them apart (#285).** Everything in one
+  `HERMES_HOME` (memory, messages, skills) is shared by everyone the agent talks to, and a
+  `session_id` doesn't change that. `HermesConfig.resolve(overrides={"hermes_home": ...})`
+  looked like the way to give each person a home, but it was ignored without an error.
+  It now works for everything the agent keeps, so one process can serve one agent per
+  person. An empty or invalid home raises, and so do `cronjob` and a third-party memory
+  provider without `for_home`, which can't keep to one.
+- **The README's `hermes_middleware()` example is a personal agent (#285).** It was a
+  customer support agent, which shared one customer's details with the next. The README
+  now says what is shared and shows one home per person.
+- **`chat` says when a tool call was refused (#271).** A rejected `memory` or
+  `skill_manage` call shows its reason, instead of looking like a save or printing a
+  Python traceback, and a skill that doesn't exist is no longer "loaded into context".
+- **The system prompt no longer describes a `computer_use` tool (#271).** There isn't one.
+  GPT and Gemini models are also told not to call a terminal or web search they weren't given.
+- **A miss in notes recall mentions notes in subfolders (#271).** They aren't searched, and
+  `memory notes` could say "No notes yet" with a folder full of them.
 - **Notes recall returns a runbook's steps, not blank headings (#283).** A `## Diagnosis`
   with only `###` sections under it came back as an empty result, ranked first, and pushed
   the sections with the steps out of the five that are returned. When more sections match

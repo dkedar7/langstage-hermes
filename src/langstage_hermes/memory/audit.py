@@ -150,16 +150,16 @@ def read_bytes(path: Path) -> bytes | None:
         return None
 
 
-def _state_db() -> Path:
+def _state_db(home: Path | None = None) -> Path:
     from langstage_hermes.config import hermes_home
 
-    return hermes_home() / "state.db"
+    return (home or hermes_home()) / "state.db"
 
 
-def _open_log() -> SkillAuditLog:
+def _open_log(home: Path | None = None) -> SkillAuditLog:
     from langstage_hermes.skills.audit import SkillAuditLog
 
-    db_path = _state_db()
+    db_path = _state_db(home)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     return SkillAuditLog(db_path=str(db_path))
 
@@ -177,6 +177,7 @@ def record_memory_mutation(
     source: str | None = None,
     session_id: str | None = None,
     tool_call_id: str | None = None,
+    home: Path | None = None,
 ) -> tuple[int | None, str | None]:
     """Append one memory mutation to ``<HERMES_HOME>/state.db``.
 
@@ -186,11 +187,11 @@ def record_memory_mutation(
 
     The home is resolved per call (like the memory file itself), and the
     connection is opened and closed here, so a swapped ``HERMES_HOME`` is
-    honoured and no handle outlives the write.
+    honoured and no handle outlives the write. ``home`` names one explicitly (gh #285).
     """
     ctx_source, ctx_session = _CONTEXT.get()
     try:
-        log = _open_log()
+        log = _open_log(home)
         try:
             mutation_id = log.record(
                 skill_name=audit_name(target),

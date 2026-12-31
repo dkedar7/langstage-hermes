@@ -1263,7 +1263,9 @@ def _slash_memory(args: str, state: dict[str, Any]) -> bool:
     """Show MEMORY.md + USER.md current contents (live disk, not snapshot)."""
     from langstage_hermes.config import hermes_home
 
-    home = hermes_home()
+    # The running agent's own home if it was built with one (gh #285).
+    agent_cfg = getattr(state.get("agent"), "langstage_hermes_config", None)
+    home = getattr(agent_cfg, "home_override", None) or hermes_home()
     memory_md = home / "memories" / "MEMORY.md"
     user_md = home / "memories" / "USER.md"
     cfg = state.get("cfg")
@@ -1435,6 +1437,11 @@ def _rebuild_builtin_agent(state: dict[str, Any], cfg: Any) -> int:
     from langstage_hermes.agent import create_hermes_agent
 
     old = state["agent"]
+    own_home = getattr(getattr(old, "langstage_hermes_config", None), "home_override", None)
+    if own_home is not None and own_home != cfg.home_override:
+        # An --agent spec that gave the agent its own home: a rebuild from the chat's
+        # config would move it to the environment's home (gh #285).
+        raise ValueError(f"this agent keeps its memory in its own home ({own_home}); restart chat to change it")
     sid = state.get("session_id") or getattr(old, "langstage_hermes_session_id", None)
     try:
         apply_workspace(cfg.workspace_root)
@@ -1511,6 +1518,7 @@ def _run_agent_turn_agui(agent: Any, user_text: str, state: dict[str, Any]) -> N
     were dead code on the legacy path). hermes' extra input keys ride ``state=``.
     """
     from langstage_hermes.agui_stream import build_session_agent, stream_frames_sync
+    from langstage_hermes.extractors import _parse_json_content
 
     try:
         if "_agui_agent" not in state:
@@ -1553,6 +1561,14 @@ def _run_agent_turn_agui(agent: Any, user_text: str, state: dict[str, Any]) -> N
                     status = frame.get("status") or "success"
                     color = "red" if status == "error" else "bright_black"
                     click.echo(click.style(f"    {status}: {_clip(frame.get('result'))}", fg=color))
+                elif ftype == "tool_end":
+                    # Hermes's own tools report a failure in their result, not as a tool
+                    # error, so without this a rejected save looks like a save (gh #271).
+                    failed = _parse_json_content(frame.get("result")) or {}
+                    if failed.get("success") is False:
+                        click.echo(
+                            click.style(f"  ✗ {frame.get('name', 'tool')}: {_clip(failed.get('error') or 'failed')}", fg="red")
+                        )
                 elif ftype == "extraction":
                     _render_extraction_frame(frame)
                 elif ftype == "interrupt":
@@ -1900,12 +1916,17 @@ def _render_notes_human(query: str, notes_dir: Path, snippets: list[str], off: s
     ``off`` is why the agent won't recall these notes (``None`` when it will). The
     preview still runs, but says so, since ``memory.provider`` is unset by default (gh #261).
     """
+    from langstage_hermes.plugins.builtin.markdown_provider import skipped_notes_note
+
     off_line = f"note: the agent won't recall these notes: {off}." if off else None
     if not snippets:
         # Distinguish "no notes authored yet" from "notes exist, none matched" —
         # the first is a setup gap worth pointing at, the second is just a miss.
         has_notes = notes_dir.is_dir() and any(notes_dir.glob("*.md"))
-        if not has_notes:
+        skipped = skipped_notes_note(notes_dir)
+        if not has_notes and skipped:
+            click.echo(click.style(f"No notes directly in {notes_dir}. {skipped}", fg="yellow"))
+        elif not has_notes:
             click.echo(click.style(f"No notes yet at {notes_dir}.", fg="yellow"))
             if off:
                 hint = (
@@ -1920,7 +1941,7 @@ def _render_notes_human(query: str, notes_dir: Path, snippets: list[str], off: s
                 )
             click.echo(click.style(hint, fg="bright_black"))
         else:
-            click.echo(f'No notes match "{query}".')
+            click.echo(f'No notes match "{query}".' + (f" {skipped}" if skipped else ""))
             if off_line:
                 click.echo(click.style(off_line, fg="yellow"))
         return

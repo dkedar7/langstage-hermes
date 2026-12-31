@@ -406,7 +406,12 @@ def _skill_manage_mutate(
                 tool_call_id=tool_call_id,
             )
     except Exception as exc:
-        logger.exception("skill_manage action %s failed for %s", action, name)
+        if isinstance(exc, ValueError):
+            # A refused call (missing field, unknown or read-only skill). The model gets the
+            # reason below, so a traceback in the middle of a chat is only noise (gh #271).
+            logger.debug("skill_manage action %s refused for %s: %s", action, name, exc)
+        else:
+            logger.exception("skill_manage action %s failed for %s", action, name)
         return _command_with_tool_message(
             json.dumps({"success": False, "action": action, "error": str(exc)}),
             tool_call_id=tool_call_id,

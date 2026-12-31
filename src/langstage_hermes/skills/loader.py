@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Any, NotRequired
 
 from langchain.agents.middleware.types import AgentMiddleware, AgentState, ModelRequest
 
 from langstage_hermes.skills.library import SkillLibrary
-from langstage_hermes.skills.prompt import build_skills_system_prompt
+from langstage_hermes.skills.prompt import build_skills_system_prompt, snapshot_path
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +69,11 @@ class SkillLoaderMiddleware(AgentMiddleware):
 
     state_schema = _SkillLoaderStateExt
 
-    def __init__(self, library: SkillLibrary, *, tools: list[Any] | None = None) -> None:
+    def __init__(self, library: SkillLibrary, *, tools: list[Any] | None = None, home: Path | None = None) -> None:
         super().__init__()
         self.library = library
+        # Where the rendered index is cached: the config's own home (gh #285), else the environment's.
+        self._cache_path = snapshot_path(home) if home is not None else None
         # The skill tools (skills_list / skill_view / skill_manage). create_hermes_agent
         # binds them itself; hermes_middleware() hands them over here so a host's
         # create_agent picks them up from the middleware.
@@ -119,7 +122,7 @@ class SkillLoaderMiddleware(AgentMiddleware):
     def _build_addition(self, request: ModelRequest) -> str:
         """Return the skills block + loaded bodies, or empty string."""
         try:
-            skills_block = build_skills_system_prompt(self.library)
+            skills_block = build_skills_system_prompt(self.library, cache_path=self._cache_path)
         except Exception:
             logger.exception("failed to build skills system prompt; skipping")
             skills_block = ""
