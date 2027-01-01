@@ -1601,6 +1601,11 @@ def _run_agent_turn_agui(agent: Any, user_text: str, state: dict[str, Any]) -> N
                 names = ", ".join(_action_name(a) for a in approve["requests"])
                 click.echo(click.style(f"  ✓ auto-approved (/yolo): {names}", fg="yellow"))
             resume = approve["resume"]
+    except KeyboardInterrupt:
+        # Ctrl-C ends the turn, not the chat; at the prompt it leaves the chat (gh #288).
+        if text_open:
+            click.echo()
+        click.echo(click.style("  ■ stopped", fg="yellow"))
     except Exception as exc:
         click.echo(click.style(f"Agent stream failed: {with_key_hint(str(exc), exc)}", fg="red"))
 
