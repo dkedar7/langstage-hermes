@@ -83,14 +83,21 @@ def stream_frames_sync(agent, message: str, thread_id: str, *, state=None, resum
 
     loop = _session_loop()
     agen = iter_event_frames(agent, message, thread_id, extractors=_extractors(), state=state, resume=resume)
+    step: asyncio.Future | None = None
     try:
         while True:
+            step = asyncio.ensure_future(agen.__anext__(), loop=loop)
             try:
-                yield loop.run_until_complete(agen.__anext__())
+                yield loop.run_until_complete(step)
             except StopAsyncIteration:
                 break
     finally:
         # A consumer that stops early (an error frame, Ctrl-C) still lets the
         # generator clean up on the loop it ran on.
         if not loop.is_closed() and not loop.is_running():
+            if step is not None and not step.done():
+                # Ctrl-C leaves the loop, not the turn: the step stayed on it, and the
+                # next message's turn ran it to the end, tool calls included (gh #288).
+                step.cancel()
+                loop.run_until_complete(asyncio.gather(step, return_exceptions=True))
             loop.run_until_complete(agen.aclose())

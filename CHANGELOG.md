@@ -4,6 +4,12 @@ All notable changes to `langstage-hermes` (formerly `deepagent-hermes`) will be 
 
 ## [Unreleased]
 
+### Fixed
+- **Ctrl-C in `chat` stops the turn (#288).** It only paused it: the next message ran the rest
+  of the old turn unseen, so a file delete you had stopped still happened. Now nothing more
+  from that turn runs, and the prompt comes back with "stopped" instead of an internal error.
+  A tool that is already running when you press it can still finish.
+
 ## [0.5.31] - 2026-12-31
 
 ### Fixed
